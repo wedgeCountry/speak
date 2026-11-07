@@ -16,8 +16,26 @@ All four endpoints accept an optional `language` parameter: `en` (English) or
 WebSocket). It is a query parameter on `/v1/stt` and both WebSocket endpoints
 (e.g. `POST /v1/stt?language=de`, `WS /v1/tts/stream?language=de`) and a
 field in the `/v1/tts` JSON body. When omitted, the server defaults apply
-(`STT_LANGUAGE` / `TTS_LANG_CODE`). STT passes the code straight to the
-transcriber; TTS maps `en` to Kokoro lang code `a` and `de` to `de`.
+(`STT_LANGUAGE` / the TTS engine default). STT passes the code straight to the
+transcriber.
+
+### TTS engines (plug and play)
+
+TTS is split into individual services in `app/tts/`, selected by configuration
+and interchangeable without code changes:
+
+| Engine | Module | Languages | Notes |
+|---|---|---|---|
+| `melotts` (default) | `app/tts/melotts.py` | `en` | MeloTTS; speaker via `MELOTTS_SPEAKER` |
+| `piper` (default for `de`) | `app/tts/piper.py` | `en`, `de` | Piper voices from `PIPER_REPO` (`PIPER_VOICE_EN` / `PIPER_VOICE_DE`) |
+| `kokoro` | `app/tts/kokoro.py` | `en` | Kokoro; voice via `TTS_VOICE` |
+
+`TTS_ENGINE` selects the default engine (`melotts` unless overridden);
+`TTS_ENGINE_EN` / `TTS_ENGINE_DE` override it per language. Because MeloTTS
+has no German model, `de` defaults to the `piper` engine. Set
+`TTS_ENGINE_DE=melotts` (or another engine) to change that. Each service
+exposes its own `sample_rate`, which the endpoints report in WAV headers and
+the streaming `start` event.
 
 ### Automatic language detection
 
@@ -63,11 +81,14 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
-`STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_VOICE`, `TTS_LANG_CODE`,
-`SILENCE_MS`, `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
+`STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`,
+`TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `TTS_LANG_CODE`, `MELOTTS_SPEAKER`,
+`PIPER_REPO`, `PIPER_VOICE_EN`, `PIPER_VOICE_DE`, `SILENCE_MS`,
+`MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
+MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
 Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
-accepts any object implementing the protocols in `app/stt.py` / `app/tts.py` /
+accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py` /
 `app/vad.py`.
 
 ## Test
