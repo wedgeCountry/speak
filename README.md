@@ -86,6 +86,17 @@ Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
 `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
+Instead of exporting the variables in the shell, put them in a `.env` file
+at the repo root — copy the template and edit it:
+
+```bash
+cp .env.example .env
+```
+
+One `KEY=VALUE` per line, `#` comments allowed, values may be quoted.
+Variables already set in the environment take precedence over the `.env`
+file. `.env` is gitignored — never commit it (it may hold your `HF_TOKEN`).
+
 Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
 accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py` /
 `app/vad.py`.
@@ -101,7 +112,18 @@ HTTP 429 / failed downloads at startup. To set it up properly:
 
 1. Create a Hugging Face account and a read-only access token at
    <https://huggingface.co/settings/tokens>.
-2. Either log in once (stores the token in `~/.cache/huggingface/token`):
+2. Configure the token for the server process — any one of:
+
+   put it in the `.env` file at the repo root (see `.env.example`, loaded
+   automatically on startup, gitignored):
+
+   ```bash
+   cp .env.example .env   # then edit
+   # .env:
+   HF_TOKEN=hf_...
+   ```
+
+   or log in once (stores the token in `~/.cache/huggingface/token`):
 
    ```bash
    huggingface-cli login
@@ -112,6 +134,9 @@ HTTP 429 / failed downloads at startup. To set it up properly:
    ```bash
    export HF_TOKEN=hf_...
    ```
+
+   The `.env` variant is the recommended one for local runs; `huggingface-cli
+   login` / `export` are better for systemd services and shared machines.
 
 3. Optionally choose the cache location and pre-download the models, so the
    first request does not have to wait on the network:
