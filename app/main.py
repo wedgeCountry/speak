@@ -1,5 +1,6 @@
 import json
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -11,10 +12,13 @@ from .stt import FasterWhisperSTT, STTStreamSession
 from .tts import KokoroTTS, take_complete_sentences
 from .vad import Endpointing, SileroVAD
 
+Language = Literal["en", "de"]
+
 
 class TTSRequest(BaseModel):
     text: str
     voice: str | None = None
+    language: Language | None = None
 
 
 def create_app(
@@ -53,15 +57,15 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/v1/stt")
-    async def stt(file: UploadFile = File(...)):
+    async def stt(file: UploadFile = File(...), language: Language | None = None):
         data = await file.read()
         x, sr = decode_wav(data)
         x = resample_linear(x, sr, settings.sample_rate)
-        text = app.state.stt.transcribe(x, language=settings.stt_language, vad=True)
+        text = app.state.stt.transcribe(x, language=language or settings.stt_language, vad=True)
         return {"text": text}
 
     @app.websocket("/v1/stt/stream")
-    async def stt_stream(ws: WebSocket):
+    async def stt_stream(ws: WebSocket, language: Language | None = None):
         await ws.accept()
         endpointing = Endpointing(
             app.state.vad_factory(),
@@ -73,7 +77,7 @@ def create_app(
         session = STTStreamSession(
             app.state.stt,
             endpointing,
-            language=settings.stt_language,
+            language=language or settings.stt_language,
             partial_every_ms=settings.partial_every_ms,
         )
         try:
@@ -93,12 +97,12 @@ def create_app(
 
     @app.post("/v1/tts")
     async def tts(req: TTSRequest):
-        audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice)
+        audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
         pcm = float32_to_pcm16(audio)
         return Response(content=wav_bytes(pcm, app.state.tts.sample_rate), media_type="audio/wav")
 
     @app.websocket("/v1/tts/stream")
-    async def tts_stream(ws: WebSocket):
+    async def tts_stream(ws: WebSocket, language: Language | None = None):
         await ws.accept()
         await ws.send_json(
             {"type": "start", "sample_rate": app.state.tts.sample_rate, "format": "pcm16", "channels": 1}
@@ -113,11 +117,15 @@ def create_app(
                 if ctrl.get("type") == "text":
                     buf += ctrl.get("text", "")
                     complete, buf = take_complete_sentences(buf)
-                    for chunk in app.state.tts.synthesize_stream(iter(complete), ctrl.get("voice") or settings.tts_voice):
+                    for chunk in app.state.tts.synthesize_stream(
+                        iter(complete), ctrl.get("voice") or settings.tts_voice, language=language
+                    ):
                         await ws.send_bytes(float32_to_pcm16(chunk))
                 elif ctrl.get("type") == "end":
                     if buf.strip():
-                        for chunk in app.state.tts.synthesize_stream(iter([buf]), ctrl.get("voice") or settings.tts_voice):
+                        for chunk in app.state.tts.synthesize_stream(
+                            iter([buf]), ctrl.get("voice") or settings.tts_voice, language=language
+                        ):
                             await ws.send_bytes(float32_to_pcm16(chunk))
                     await ws.send_json({"type": "done"})
                     break

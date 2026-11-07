@@ -25,7 +25,11 @@ class FakeVAD:
 class FakeSTT:
     sample_rate = SR
 
+    def __init__(self):
+        self.languages = []
+
     def transcribe(self, audio, language=None, vad=True):
+        self.languages.append(language)
         if audio is None or audio.size < SR // 10:
             return ""
         seconds = audio.size / SR
@@ -35,15 +39,19 @@ class FakeSTT:
 class FakeTTS:
     sample_rate = 24000
 
-    def synthesize(self, text, voice=None):
+    def __init__(self):
+        self.languages = []
+
+    def synthesize(self, text, voice=None, language=None):
+        self.languages.append(language)
         n = max(1, len(text)) * 100
         t = np.arange(n, dtype=np.float32) / self.sample_rate
         return (0.2 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
 
-    def synthesize_stream(self, sentences, voice=None):
+    def synthesize_stream(self, sentences, voice=None, language=None):
         for s in sentences:
             if s.strip():
-                yield self.synthesize(s, voice)
+                yield self.synthesize(s, voice, language=language)
 
 
 def make_wav_pcm(seconds, sr=SR, freq=220.0):

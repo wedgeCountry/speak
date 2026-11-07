@@ -6,8 +6,18 @@ Local voice companion service on a single GPU machine. Four endpoints:
 |---|---|---|---|
 | `POST /v1/stt` | non-streaming | multipart WAV file | JSON `{"text": ...}` |
 | `WS /v1/stt/stream` | streaming | binary PCM16 chunks (16 kHz mono) + `{"type":"end"}` | JSON events `partial` / `final` / `done` |
-| `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ...}` | WAV audio |
+| `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ..., "language": ...}` | WAV audio |
 | `WS /v1/tts/stream` | streaming | JSON `{"type":"text","text":...}` chunks + `{"type":"end"}` | `start` event, binary PCM16 chunks (24 kHz), `done` |
+
+## Languages
+
+All four endpoints accept an optional `language` parameter: `en` (English) or
+`de` (German). Any other value is rejected (422 on HTTP, connection closed on
+WebSocket). It is a query parameter on `/v1/stt` and both WebSocket endpoints
+(e.g. `POST /v1/stt?language=de`, `WS /v1/tts/stream?language=de`) and a
+field in the `/v1/tts` JSON body. When omitted, the server defaults apply
+(`STT_LANGUAGE` / `TTS_LANG_CODE`). STT passes the code straight to the
+transcriber; TTS maps `en` to Kokoro lang code `a` and `de` to `de`.
 
 ## Silence handling
 
