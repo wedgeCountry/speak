@@ -90,6 +90,46 @@ Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=.
 accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py` /
 `app/vad.py`.
 
+## Hugging Face setup
+
+On first start the server pulls its models from the Hugging Face Hub:
+faster-whisper downloads `Systran/faster-whisper-<STT_MODEL>` and Piper
+downloads the voice files from `PIPER_REPO` (`rhasspy/piper-voices` by
+default). Anonymous requests are rate-limited, so without a token you get the
+"sending unauthenticated requests to the HF Hub" warning and, under load,
+HTTP 429 / failed downloads at startup. To set it up properly:
+
+1. Create a Hugging Face account and a read-only access token at
+   <https://huggingface.co/settings/tokens>.
+2. Either log in once (stores the token in `~/.cache/huggingface/token`):
+
+   ```bash
+   huggingface-cli login
+   ```
+
+   or export it for the server process (shell profile / systemd unit):
+
+   ```bash
+   export HF_TOKEN=hf_...
+   ```
+
+3. Optionally choose the cache location and pre-download the models, so the
+   first request does not have to wait on the network:
+
+   ```bash
+   export HF_HOME=~/.cache/huggingface   # this is the default
+   huggingface-cli download Systran/faster-whisper-small
+   python scripts/run_test_mode.py        # first start also fetches the Piper voices
+   ```
+
+Once everything is cached you can run fully offline with `HF_HUB_OFFLINE=1`.
+
+Related first-run prompt: the streaming language detector (`app/lid.py`) loads
+`snakers4/silero-vad` via `torch.hub`, which asks once whether to trust the
+repository. Answer `y` on first use (or pre-add it to
+`~/.cache/torch/hub/trusted_list.json`); under uvicorn the prompt gets no
+input and `WS /v1/stt/stream` dies with `EOFError`.
+
 ## Test
 
 ```bash
