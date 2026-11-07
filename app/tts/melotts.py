@@ -1,15 +1,15 @@
 import os
 import tempfile
-from typing import Iterator
 
 import numpy as np
 
 from ..audio import decode_wav
+from .base import BaseTTSEngine
 
 MELO_LANG_CODES = {"en": "EN"}
 
 
-class MeloTTSService:
+class MeloTTSService(BaseTTSEngine):
     def __init__(self, device: str = "cpu", speaker: str | None = None):
         self._device = device
         self._speaker = speaker
@@ -57,10 +57,3 @@ class MeloTTSService:
                 x, sr = decode_wav(f.read())
         self._sample_rate = sr
         return np.ascontiguousarray(x, dtype=np.float32)
-
-    def synthesize_stream(
-        self, sentences: Iterator[str], voice: str | None = None, language: str | None = None
-    ) -> Iterator[np.ndarray]:
-        for s in sentences:
-            if s.strip():
-                yield self.synthesize(s, voice, language)

@@ -73,6 +73,9 @@ class _RaisingTTS:
         raise ValueError("kokoro engine does not support language 'de'")
         yield
 
+    def sample_rate_for(self, language=None):
+        return self.sample_rate
+
 
 def test_tts_endpoint_returns_400_with_engine_message():
     client = _client_with_tts(_RaisingTTS())

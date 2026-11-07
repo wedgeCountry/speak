@@ -85,14 +85,19 @@ class STTStreamSession:
             self._just_detected = False
         return event
 
-    def feed(self, pcm: bytes) -> list[dict]:
+    def _process_segments(self, segments, kind: str = "final") -> list[dict]:
         events: list[dict] = []
-        x = pcm16_to_float32(pcm)
-        for seg in self.endpointing.push(x):
+        for seg in segments:
             language = self._resolve_language(seg)
             text = self.engine.transcribe(seg, language=language, vad=True)
             if text:
-                events.append(self._event("final", text, language))
+                events.append(self._event(kind, text, language))
+        return events
+
+    def feed(self, pcm: bytes) -> list[dict]:
+        events: list[dict] = []
+        x = pcm16_to_float32(pcm)
+        events.extend(self._process_segments(self.endpointing.push(x)))
         self._since_partial += x.size
         if self.endpointing.current_segment_samples >= self.partial_every and self._since_partial >= self.partial_every:
             self._since_partial = 0
@@ -105,11 +110,6 @@ class STTStreamSession:
         return events
 
     def finish(self) -> list[dict]:
-        events: list[dict] = []
-        for seg in self.endpointing.flush():
-            language = self._resolve_language(seg)
-            text = self.engine.transcribe(seg, language=language, vad=True)
-            if text:
-                events.append(self._event("final", text, language))
+        events = self._process_segments(self.endpointing.flush())
         events.append({"type": "done"})
         return events

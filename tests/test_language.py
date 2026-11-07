@@ -1,21 +1,8 @@
-import io
-import wave
-
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from app.config import Settings
-from conftest import FRAME, SR, FakeLID, FakeSTT, make_client, make_wav_pcm
-
-
-def make_wav_bytes(seconds, sr=SR):
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(make_wav_pcm(seconds, sr=sr))
-    return buf.getvalue()
+from conftest import FRAME, SR, FakeLID, FakeSTT, make_client, make_wav_bytes, make_wav_pcm
 
 
 def test_stt_accepts_language_de():

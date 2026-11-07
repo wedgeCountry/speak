@@ -1,3 +1,6 @@
+import io
+import wave
+
 import numpy as np
 import pytest
 
@@ -71,12 +74,110 @@ class FakeTTS:
             if s.strip():
                 yield self.synthesize(s, voice, language=language)
 
+    def sample_rate_for(self, language=None):
+        return self.sample_rate
+
 
 def make_wav_pcm(seconds, sr=SR, freq=220.0):
     n = int(seconds * sr)
     t = np.arange(n, dtype=np.float32) / sr
     x = 0.3 * np.sin(2 * np.pi * freq * t)
     return (x * 32767.0).astype(np.int16).tobytes()
+
+
+def make_wav_bytes(seconds, sr=SR):
+    buf = io.BytesIO()
+    pcm = make_wav_pcm(seconds, sr=sr)
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def make_real_stt(settings=None):
+    from app.stt import FasterWhisperSTT
+
+    settings = settings or Settings()
+    try:
+        return FasterWhisperSTT(
+            model_size=settings.stt_model,
+            device=settings.stt_device,
+            compute_type=settings.stt_compute_type,
+        )
+    except ValueError:
+        return FasterWhisperSTT(
+            model_size=settings.stt_model,
+            device=settings.stt_device,
+            compute_type="int8",
+        )
+
+
+EXPECTED = {
+    "test_english_1": ("en", "This is a test. Let's see what it does and then move on."),
+    "test_english_2": ("en", "This is a test I want to know where it leads to."),
+    "test_german_1": ("de", "Das ist ein Test, ich mache einen Test, dann sehen wir weiter."),
+    "test_german_2": ("de", "Ich bin gespannt, was die Zeit bringen wird."),
+}
+
+SAMPLE_IDS = sorted(EXPECTED)
+
+
+def patch_silero_vad_numpy():
+    import torch
+    import silero_vad
+
+    real_load = silero_vad.load_silero_vad
+
+    def patched(onnx=True):
+        model = real_load(onnx=onnx)
+
+        class Wrapper:
+            def __call__(self, chunk, sr):
+                return model(torch.from_numpy(np.asarray(chunk, dtype=np.float32)), sr)
+
+            def reset_states(self):
+                model.reset_states()
+
+        return Wrapper()
+
+    silero_vad.load_silero_vad = patched
+
+
+def make_lid_factory():
+    import json
+
+    try:
+        from app.lid import SileroLangDetector
+
+        detector = SileroLangDetector(sample_rate=SR)
+        detector.detect(np.zeros(SR, dtype=np.float32))
+        return lambda: detector
+    except Exception:
+        pass
+
+    import onnxruntime as ort
+    from huggingface_hub import hf_hub_download
+
+    repo = "deepghs/silero-lang95-onnx"
+    session = ort.InferenceSession(
+        hf_hub_download(repo, "lang_classifier_95.onnx"), providers=["CPUExecutionProvider"]
+    )
+    lang_dict = json.load(open(hf_hub_download(repo, "lang_dict_95.json")))
+
+    class OnnxLangDetector:
+        def detect(self, audio):
+            x = np.asarray(audio, dtype=np.float32)[None, :]
+            logits = session.run(None, {session.get_inputs()[0].name: x})[0][0]
+            probs = np.exp(logits) / np.exp(logits).sum()
+            for i in np.argsort(probs)[::-1]:
+                code = lang_dict[str(int(i))].split(",")[0].strip()
+                if code in ("en", "de"):
+                    return code, float(probs[i])
+            raise RuntimeError("no supported language detected")
+
+    return lambda: OnnxLangDetector()
 
 
 def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None):

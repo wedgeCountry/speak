@@ -1,11 +1,5 @@
 import pytest
-
-from test_regression_samples import (
-    EXPECTED,
-    SAMPLE_IDS,
-    _make_lid_factory,
-    _patch_silero_vad_numpy,
-)
+from conftest import EXPECTED, SAMPLE_IDS, make_lid_factory, make_real_stt, patch_silero_vad_numpy
 
 
 @pytest.fixture(scope="module")
@@ -14,28 +8,16 @@ def roundtrip_client():
 
     from app.config import Settings
     from app.main import create_app
-    from app.stt import FasterWhisperSTT
     from app.tts import create_tts_engine
 
-    _patch_silero_vad_numpy()
+    patch_silero_vad_numpy()
     settings = Settings()
-    try:
-        engine = FasterWhisperSTT(
-            model_size=settings.stt_model,
-            device=settings.stt_device,
-            compute_type=settings.stt_compute_type,
-        )
-    except ValueError:
-        engine = FasterWhisperSTT(
-            model_size=settings.stt_model,
-            device=settings.stt_device,
-            compute_type="int8",
-        )
+    engine = make_real_stt(settings)
     app = create_app(
         settings=settings,
         stt_engine=engine,
         tts_engine=create_tts_engine(settings),
-        lid_factory=_make_lid_factory(),
+        lid_factory=make_lid_factory(),
     )
     with TestClient(app) as client:
         yield client

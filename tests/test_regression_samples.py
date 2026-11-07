@@ -1,4 +1,3 @@
-import json
 import re
 import shutil
 import subprocess
@@ -7,20 +6,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import EXPECTED, SAMPLE_IDS, SR, make_lid_factory, make_real_stt, patch_silero_vad_numpy
 
 SAMPLES_DIR = Path(__file__).parent / "static" / "samples"
-SR = 16000
 CHUNK = 512  # one VAD frame of PCM16 samples
-
-# Ground truth from faster-whisper "small": (expected language, expected text)
-EXPECTED = {
-    "test_english_1": ("en", "This is a test. Let's see what it does and then move on."),
-    "test_english_2": ("en", "This is a test I want to know where it leads to."),
-    "test_german_1": ("de", "Das ist ein Test, ich mache einen Test, dann sehen wir weiter."),
-    "test_german_2": ("de", "Ich bin gespannt, was die Zeit bringen wird."),
-}
-
-SAMPLE_IDS = sorted(EXPECTED)
 
 
 def normalize(text):
@@ -62,58 +51,17 @@ def decoded():
     return out
 
 
-def _patch_silero_vad_numpy():
-    import torch
-    import silero_vad
+class _StubTTS:
+    sample_rate = 24000
 
-    real_load = silero_vad.load_silero_vad
+    def synthesize(self, text, voice=None, language=None):
+        return np.zeros(0, dtype=np.float32)
 
-    def patched(onnx=True):
-        model = real_load(onnx=onnx)
+    def synthesize_stream(self, sentences, voice=None, language=None):
+        return iter(())
 
-        class Wrapper:
-            def __call__(self, chunk, sr):
-                return model(torch.from_numpy(np.asarray(chunk, dtype=np.float32)), sr)
-
-            def reset_states(self):
-                model.reset_states()
-
-        return Wrapper()
-
-    silero_vad.load_silero_vad = patched
-
-
-def _make_lid_factory():
-    try:
-        from app.lid import SileroLangDetector
-
-        detector = SileroLangDetector(sample_rate=SR)
-        detector.detect(np.zeros(SR, dtype=np.float32))
-        return lambda: detector
-    except Exception:
-        pass
-
-    import onnxruntime as ort
-    from huggingface_hub import hf_hub_download
-
-    repo = "deepghs/silero-lang95-onnx"
-    session = ort.InferenceSession(
-        hf_hub_download(repo, "lang_classifier_95.onnx"), providers=["CPUExecutionProvider"]
-    )
-    lang_dict = json.load(open(hf_hub_download(repo, "lang_dict_95.json")))
-
-    class OnnxLangDetector:
-        def detect(self, audio):
-            x = np.asarray(audio, dtype=np.float32)[None, :]
-            logits = session.run(None, {session.get_inputs()[0].name: x})[0][0]
-            probs = np.exp(logits) / np.exp(logits).sum()
-            for i in np.argsort(probs)[::-1]:
-                code = lang_dict[str(int(i))].split(",")[0].strip()
-                if code in ("en", "de"):
-                    return code, float(probs[i])
-            raise RuntimeError("no supported language detected")
-
-    return lambda: OnnxLangDetector()
+    def sample_rate_for(self, language=None):
+        return self.sample_rate
 
 
 @pytest.fixture(scope="module")
@@ -122,33 +70,12 @@ def regression_client():
 
     from app.config import Settings
     from app.main import create_app
-    from app.stt import FasterWhisperSTT
 
-    _patch_silero_vad_numpy()
+    patch_silero_vad_numpy()
     settings = Settings()
-    try:
-        engine = FasterWhisperSTT(
-            model_size=settings.stt_model,
-            device=settings.stt_device,
-            compute_type=settings.stt_compute_type,
-        )
-    except ValueError:
-        engine = FasterWhisperSTT(
-            model_size=settings.stt_model,
-            device=settings.stt_device,
-            compute_type="int8",
-        )
-    class _StubTTS:
-        sample_rate = 24000
-
-        def synthesize(self, text, voice=None, language=None):
-            return np.zeros(0, dtype=np.float32)
-
-        def synthesize_stream(self, sentences, voice=None, language=None):
-            return iter(())
-
+    engine = make_real_stt(settings)
     app = create_app(
-        settings=settings, stt_engine=engine, tts_engine=_StubTTS(), lid_factory=_make_lid_factory()
+        settings=settings, stt_engine=engine, tts_engine=_StubTTS(), lid_factory=make_lid_factory()
     )
     with TestClient(app) as client:
         yield client
