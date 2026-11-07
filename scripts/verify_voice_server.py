@@ -102,7 +102,7 @@ def check_tts(base: str, http: httpx.Client) -> bool:
     url = f"{base}/v1/tts"
     try:
         response = http.post(url, timeout=60.0, json={
-            "text": "Music Box voice server check.", "voice": "", "language": ""})
+            "text": "Music Box voice server check."})
     except httpx.HTTPError as exc:
         print(f"  ✗ unreachable: {exc}")
         return False

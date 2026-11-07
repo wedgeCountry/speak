@@ -104,9 +104,11 @@ accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py
 ## Hugging Face setup
 
 On first start the server pulls its models from the Hugging Face Hub:
-faster-whisper downloads `Systran/faster-whisper-<STT_MODEL>` and Piper
+faster-whisper downloads `Systran/faster-whisper-<STT_MODEL>`, Piper
 downloads the voice files from `PIPER_REPO` (`rhasspy/piper-voices` by
-default). Anonymous requests are rate-limited, so without a token you get the
+default), and the streaming language detector downloads
+`lang_classifier_95.onnx` from `deepghs/silero-lang95-onnx`. Anonymous
+requests are rate-limited, so without a token you get the
 "sending unauthenticated requests to the HF Hub" warning and, under load,
 HTTP 429 / failed downloads at startup. To set it up properly:
 
@@ -149,11 +151,9 @@ HTTP 429 / failed downloads at startup. To set it up properly:
 
 Once everything is cached you can run fully offline with `HF_HUB_OFFLINE=1`.
 
-Related first-run prompt: the streaming language detector (`app/lid.py`) loads
-`snakers4/silero-vad` via `torch.hub`, which asks once whether to trust the
-repository. Answer `y` on first use (or pre-add it to
-`~/.cache/torch/hub/trusted_list.json`); under uvicorn the prompt gets no
-input and `WS /v1/stt/stream` dies with `EOFError`.
+The language detector (`app/lid.py`) loads its ONNX classifier straight from
+the HF Hub — no `torch.hub` involved — so the token and cache setup above
+cover it as well.
 
 ## Test
 
