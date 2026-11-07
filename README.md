@@ -1,0 +1,41 @@
+# voice-companion
+
+Local voice companion service on a single GPU machine. Four endpoints:
+
+| Endpoint | Mode | Input | Output |
+|---|---|---|---|
+| `POST /v1/stt` | non-streaming | multipart WAV file | JSON `{"text": ...}` |
+| `WS /v1/stt/stream` | streaming | binary PCM16 chunks (16 kHz mono) + `{"type":"end"}` | JSON events `partial` / `final` / `done` |
+| `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ...}` | WAV audio |
+| `WS /v1/tts/stream` | streaming | JSON `{"type":"text","text":...}` chunks + `{"type":"end"}` | `start` event, binary PCM16 chunks (24 kHz), `done` |
+
+## Silence handling
+
+Streaming STT runs a Silero VAD frame classifier plus an endpointing state
+machine (`app/vad.py`). A segment is only finalized after `SILENCE_MS`
+(default 800 ms) of sustained silence, so mid-sentence pauses do not cut the
+utterance. Segments shorter than `MIN_SPEECH_MS` (250 ms) are discarded as
+noise, and `SPEECH_PAD_MS` (300 ms) of pre-speech audio is kept so word
+onsets are not clipped. Non-streaming STT uses faster-whisper's VAD filter
+with the same thresholds.
+
+## Run
+
+```bash
+pip install -e ".[dev]"
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
+`STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_VOICE`, `TTS_LANG_CODE`,
+`SILENCE_MS`, `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
+
+Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
+accepts any object implementing the protocols in `app/stt.py` / `app/tts.py` /
+`app/vad.py`.
+
+## Test
+
+```bash
+python -m pytest tests/
+```
