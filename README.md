@@ -86,6 +86,17 @@ Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
 `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
+Instead of exporting the variables in the shell, put them in a `.env` file
+at the repo root — copy the template and edit it:
+
+```bash
+cp .env.example .env
+```
+
+One `KEY=VALUE` per line, `#` comments allowed, values may be quoted.
+Variables already set in the environment take precedence over the `.env`
+file. `.env` is gitignored — never commit it (it may hold your `HF_TOKEN`).
+
 Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
 accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py` /
 `app/vad.py`.
