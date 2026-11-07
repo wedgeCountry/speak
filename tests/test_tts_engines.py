@@ -35,9 +35,6 @@ def test_engine_selection_defaults_and_overrides():
     dispatch = DispatchTTS(Settings(tts_engine="piper", tts_engine_de=None))
     assert dispatch._engine_name("de") == "piper"
     assert dispatch._engine_name("en") == "piper"
-    dispatch = DispatchTTS(Settings(tts_engine_de="kokoro"))
-    assert dispatch._engine_name("de") == "kokoro"
-    assert dispatch._engine_name("en") == "melotts"
 
 
 def test_melotts_rejects_german_with_clear_message():
@@ -52,25 +49,14 @@ def test_piper_rejects_unconfigured_language_with_clear_message():
         service.synthesize("bonjour", language="fr")
 
 
-def test_kokoro_rejects_german_with_clear_message():
-    from app.tts.kokoro import KokoroTTS
-
-    engine = KokoroTTS.__new__(KokoroTTS)
-    engine._default_lang_code = "a"
-    engine._pipelines = {}
-    engine.default_voice = "af_heart"
-    with pytest.raises(ValueError, match="kokoro engine does not support language 'de'.*TTS_ENGINE_DE=piper"):
-        engine._pipe("de")
-
-
 class _RaisingTTS:
     sample_rate = 24000
 
     def synthesize(self, text, voice=None, language=None):
-        raise ValueError("kokoro engine does not support language 'de'")
+        raise ValueError("engine does not support language 'de'")
 
     def synthesize_stream(self, sentences, voice=None, language=None):
-        raise ValueError("kokoro engine does not support language 'de'")
+        raise ValueError("engine does not support language 'de'")
         yield
 
     def sample_rate_for(self, language=None):
@@ -101,4 +87,4 @@ def test_tts_stream_sends_error_event_on_engine_failure():
 
 
 def test_registered_engines():
-    assert sorted(TTS_ENGINES) == ["kokoro", "melotts", "piper"]
+    assert sorted(TTS_ENGINES) == ["melotts", "piper"]
