@@ -1,6 +1,6 @@
-from typing import Iterator
-
 import numpy as np
+
+from .base import BaseTTSEngine
 
 DEFAULT_VOICES = {"en": "en_US-lessac-high", "de": "de_DE-thorsten-high"}
 
@@ -13,7 +13,7 @@ def _voice_paths(repo: str, voice_id: str) -> tuple[str, str]:
     return f"{base}.onnx", f"{base}.onnx.json"
 
 
-class PiperService:
+class PiperService(BaseTTSEngine):
     def __init__(self, repo: str = "rhasspy/piper-voices", voices: dict[str, str] | None = None):
         self._repo = repo
         self._voice_ids = {**DEFAULT_VOICES, **(voices or {})}
@@ -54,10 +54,3 @@ class PiperService:
         if not chunks:
             return np.zeros(0, dtype=np.float32)
         return (np.concatenate(chunks).astype(np.float32) / 32768.0)
-
-    def synthesize_stream(
-        self, sentences: Iterator[str], voice: str | None = None, language: str | None = None
-    ) -> Iterator[np.ndarray]:
-        for s in sentences:
-            if s.strip():
-                yield self.synthesize(s, voice, language)

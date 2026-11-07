@@ -1,11 +1,11 @@
-from typing import Iterator
-
 import numpy as np
+
+from .base import BaseTTSEngine
 
 KOKORO_LANG_CODES = {"en": "a"}
 
 
-class KokoroTTS:
+class KokoroTTS(BaseTTSEngine):
     sample_rate = 24000
 
     def __init__(self, lang_code: str = "a", default_voice: str = "af_heart"):
@@ -42,10 +42,3 @@ class KokoroTTS:
 
     def synthesize(self, text: str, voice: str | None = None, language: str | None = None) -> np.ndarray:
         return self._synth(text, voice, language)
-
-    def synthesize_stream(
-        self, sentences: Iterator[str], voice: str | None = None, language: str | None = None
-    ) -> Iterator[np.ndarray]:
-        for s in sentences:
-            if s.strip():
-                yield self._synth(s, voice, language)

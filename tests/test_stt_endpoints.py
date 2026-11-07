@@ -1,18 +1,4 @@
-import io
-import wave
-
-from conftest import FRAME, SR, make_client, make_wav_pcm
-
-
-def make_wav_bytes(seconds, sr=SR):
-    buf = io.BytesIO()
-    pcm = make_wav_pcm(seconds, sr=sr)
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(pcm)
-    return buf.getvalue()
+from conftest import FRAME, SR, make_client, make_wav_bytes, make_wav_pcm
 
 
 def test_stt_non_streaming():

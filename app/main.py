@@ -17,9 +17,12 @@ Language = Literal["en", "de"]
 AutoLanguage = Literal["en", "de", "auto"]
 
 
-def _tts_sample_rate(engine, language: str | None) -> int:
-    sample_rate_for = getattr(engine, "sample_rate_for", None)
-    return sample_rate_for(language) if sample_rate_for else engine.sample_rate
+def _resolve_stt_language(param: AutoLanguage | None, default: str | None) -> str | None:
+    if param in ("en", "de"):
+        return param
+    if param is None:
+        return default
+    return None
 
 
 class TTSRequest(BaseModel):
@@ -70,7 +73,7 @@ def create_app(
         data = await file.read()
         x, sr = decode_wav(data)
         x = resample_linear(x, sr, settings.sample_rate)
-        lang = language if language in ("en", "de") else (settings.stt_language if language is None else None)
+        lang = _resolve_stt_language(language, settings.stt_language)
         if lang is None:
             lang, probability = app.state.stt.detect_language(x)
             text = app.state.stt.transcribe(x, language=lang, vad=True)
@@ -91,7 +94,7 @@ def create_app(
         session = STTStreamSession(
             app.state.stt,
             endpointing,
-            language=language if language in ("en", "de") else (settings.stt_language if language is None else None),
+            language=_resolve_stt_language(language, settings.stt_language),
             partial_every_ms=settings.partial_every_ms,
             detector=app.state.lid_factory(),
         )
@@ -114,17 +117,26 @@ def create_app(
     async def tts(req: TTSRequest):
         try:
             audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
-            sample_rate = _tts_sample_rate(app.state.tts, req.language)
+            sample_rate = app.state.tts.sample_rate_for(req.language)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         pcm = float32_to_pcm16(audio)
         return Response(content=wav_bytes(pcm, sample_rate), media_type="audio/wav")
 
+    async def _synthesize_and_send(ws: WebSocket, sentences, voice: str, language: Language | None) -> bool:
+        try:
+            for chunk in app.state.tts.synthesize_stream(iter(sentences), voice, language=language):
+                await ws.send_bytes(float32_to_pcm16(chunk))
+            return True
+        except ValueError as e:
+            await ws.send_json({"type": "error", "message": str(e)})
+            return False
+
     @app.websocket("/v1/tts/stream")
     async def tts_stream(ws: WebSocket, language: Language | None = None):
         await ws.accept()
         await ws.send_json(
-            {"type": "start", "sample_rate": _tts_sample_rate(app.state.tts, language), "format": "pcm16", "channels": 1}
+            {"type": "start", "sample_rate": app.state.tts.sample_rate_for(language), "format": "pcm16", "channels": 1}
         )
         buf = ""
         try:
@@ -136,25 +148,12 @@ def create_app(
                 if ctrl.get("type") == "text":
                     buf += ctrl.get("text", "")
                     complete, buf = take_complete_sentences(buf)
-                    try:
-                        chunks = app.state.tts.synthesize_stream(
-                            iter(complete), ctrl.get("voice") or settings.tts_voice, language=language
-                        )
-                        for chunk in chunks:
-                            await ws.send_bytes(float32_to_pcm16(chunk))
-                    except ValueError as e:
-                        await ws.send_json({"type": "error", "message": str(e)})
+                    if not await _synthesize_and_send(ws, complete, ctrl.get("voice") or settings.tts_voice, language):
                         break
                 elif ctrl.get("type") == "end":
-                    try:
-                        if buf.strip():
-                            for chunk in app.state.tts.synthesize_stream(
-                                iter([buf]), ctrl.get("voice") or settings.tts_voice, language=language
-                            ):
-                                await ws.send_bytes(float32_to_pcm16(chunk))
-                    except ValueError as e:
-                        await ws.send_json({"type": "error", "message": str(e)})
-                        break
+                    if buf.strip():
+                        if not await _synthesize_and_send(ws, [buf], ctrl.get("voice") or settings.tts_voice, language):
+                            break
                     await ws.send_json({"type": "done"})
                     break
         except WebSocketDisconnect:

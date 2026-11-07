@@ -55,3 +55,22 @@ class TTSEngine(Protocol):
     def synthesize_stream(
         self, sentences: Iterator[str], voice: str | None = None, language: str | None = None
     ) -> Iterator[np.ndarray]: ...
+
+    def sample_rate_for(self, language: str | None = None) -> int: ...
+
+
+class BaseTTSEngine:
+    sample_rate: int
+
+    def synthesize(self, text: str, voice: str | None = None, language: str | None = None) -> np.ndarray:
+        raise NotImplementedError
+
+    def synthesize_stream(
+        self, sentences: Iterator[str], voice: str | None = None, language: str | None = None
+    ) -> Iterator[np.ndarray]:
+        for s in sentences:
+            if s.strip():
+                yield self.synthesize(s, voice, language)
+
+    def sample_rate_for(self, language: str | None = None) -> int:
+        return self.sample_rate

@@ -3,6 +3,10 @@ from collections import deque
 import numpy as np
 
 
+def frame_size(sample_rate: int) -> int:
+    return 512 if sample_rate == 16000 else int(round(sample_rate * 0.032))
+
+
 class FrameVAD:
     def __call__(self, frame: np.ndarray) -> bool:
         raise NotImplementedError
@@ -18,7 +22,7 @@ class SileroVAD(FrameVAD):
         self._model = load_silero_vad(onnx=True)
         self._threshold = threshold
         self._sr = sample_rate
-        self._window = 512 if sample_rate == 16000 else int(round(sample_rate * 0.032))
+        self._window = frame_size(sample_rate)
         self._leftover = np.zeros(0, dtype=np.float32)
 
     @property
@@ -50,7 +54,7 @@ class Endpointing:
     ):
         self.vad = vad
         self.sr = sample_rate
-        self.frame = 512 if sample_rate == 16000 else int(round(sample_rate * 0.032))
+        self.frame = frame_size(sample_rate)
         self.min_speech = int(round(sample_rate * min_speech_ms / 1000))
         self.silence = int(round(sample_rate * silence_ms / 1000))
         self.pad = int(round(sample_rate * speech_pad_ms / 1000))
