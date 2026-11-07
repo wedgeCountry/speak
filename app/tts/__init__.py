@@ -52,7 +52,10 @@ class DispatchTTS:
         if key not in self._services:
             builder = TTS_ENGINES.get(name)
             if builder is None:
-                raise ValueError(f"unknown TTS engine '{name}' (available: {sorted(TTS_ENGINES)})")
+                raise ValueError(
+                    f"unknown TTS engine '{name}' for language '{lang}' "
+                    f"(available: {sorted(TTS_ENGINES)}; configure via TTS_ENGINE / TTS_ENGINE_EN / TTS_ENGINE_DE)"
+                )
             self._services[key] = builder(self._settings)
         return self._services[key]
 

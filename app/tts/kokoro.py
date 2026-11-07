@@ -2,7 +2,7 @@ from typing import Iterator
 
 import numpy as np
 
-KOKORO_LANG_CODES = {"en": "a", "de": "de"}
+KOKORO_LANG_CODES = {"en": "a"}
 
 
 class KokoroTTS:
@@ -16,7 +16,14 @@ class KokoroTTS:
         self.default_voice = default_voice
 
     def _pipe(self, language: str | None = None):
-        code = KOKORO_LANG_CODES.get(language or "", self._default_lang_code)
+        lang = language or "en"
+        code = KOKORO_LANG_CODES.get(lang)
+        if code is None:
+            raise ValueError(
+                f"kokoro engine does not support language '{lang}' "
+                f"(stock Kokoro-82M ships no German model; supported: {sorted(KOKORO_LANG_CODES)}). "
+                "Set TTS_ENGINE_DE=piper (the default) or another engine to serve German."
+            )
         pipe = self._pipelines.get(code)
         if pipe is None:
             from kokoro import KokoroPipeline

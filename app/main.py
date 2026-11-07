@@ -2,7 +2,7 @@ import json
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -112,9 +112,13 @@ def create_app(
 
     @app.post("/v1/tts")
     async def tts(req: TTSRequest):
-        audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
+        try:
+            audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
+            sample_rate = _tts_sample_rate(app.state.tts, req.language)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         pcm = float32_to_pcm16(audio)
-        return Response(content=wav_bytes(pcm, _tts_sample_rate(app.state.tts, req.language)), media_type="audio/wav")
+        return Response(content=wav_bytes(pcm, sample_rate), media_type="audio/wav")
 
     @app.websocket("/v1/tts/stream")
     async def tts_stream(ws: WebSocket, language: Language | None = None):
@@ -132,16 +136,25 @@ def create_app(
                 if ctrl.get("type") == "text":
                     buf += ctrl.get("text", "")
                     complete, buf = take_complete_sentences(buf)
-                    for chunk in app.state.tts.synthesize_stream(
-                        iter(complete), ctrl.get("voice") or settings.tts_voice, language=language
-                    ):
-                        await ws.send_bytes(float32_to_pcm16(chunk))
-                elif ctrl.get("type") == "end":
-                    if buf.strip():
-                        for chunk in app.state.tts.synthesize_stream(
-                            iter([buf]), ctrl.get("voice") or settings.tts_voice, language=language
-                        ):
+                    try:
+                        chunks = app.state.tts.synthesize_stream(
+                            iter(complete), ctrl.get("voice") or settings.tts_voice, language=language
+                        )
+                        for chunk in chunks:
                             await ws.send_bytes(float32_to_pcm16(chunk))
+                    except ValueError as e:
+                        await ws.send_json({"type": "error", "message": str(e)})
+                        break
+                elif ctrl.get("type") == "end":
+                    try:
+                        if buf.strip():
+                            for chunk in app.state.tts.synthesize_stream(
+                                iter([buf]), ctrl.get("voice") or settings.tts_voice, language=language
+                            ):
+                                await ws.send_bytes(float32_to_pcm16(chunk))
+                    except ValueError as e:
+                        await ws.send_json({"type": "error", "message": str(e)})
+                        break
                     await ws.send_json({"type": "done"})
                     break
         except WebSocketDisconnect:
