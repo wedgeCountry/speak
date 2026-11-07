@@ -19,11 +19,14 @@ class PiperService:
         self._voice_ids = {**DEFAULT_VOICES, **(voices or {})}
         self._voices: dict[str, object] = {}
 
-    def _voice(self, language: str | None):
+    def _voice_id_for(self, language: str | None) -> str:
         lang = language or "en"
         voice_id = self._voice_ids.get(lang)
         if voice_id is None:
             raise ValueError(f"Piper service has no voice configured for language '{lang}'")
+        return voice_id
+
+    def _voice_by_id(self, voice_id: str):
         if voice_id not in self._voices:
             from huggingface_hub import hf_hub_download
             from piper import PiperVoice
@@ -34,6 +37,9 @@ class PiperService:
             self._voices[voice_id] = PiperVoice.load(model, config)
         return self._voices[voice_id]
 
+    def _voice(self, language: str | None):
+        return self._voice_by_id(self._voice_id_for(language))
+
     @property
     def sample_rate(self) -> int:
         return int(self._voice("en").config.sample_rate)
@@ -42,7 +48,8 @@ class PiperService:
         return int(self._voice(language).config.sample_rate)
 
     def synthesize(self, text: str, voice: str | None = None, language: str | None = None) -> np.ndarray:
-        v = self._voice(voice if voice in self._voice_ids.values() else language)
+        voice_id = voice if voice in self._voice_ids.values() else self._voice_id_for(language)
+        v = self._voice_by_id(voice_id)
         chunks = [np.frombuffer(c.audio_int16_bytes, dtype=np.int16) for c in v.synthesize(text)]
         if not chunks:
             return np.zeros(0, dtype=np.float32)

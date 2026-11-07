@@ -31,7 +31,9 @@ class MeloTTSService:
         if code not in self._models:
             from melo.api import TTS
 
-            self._models[code] = TTS(language=code, device=self._device)
+            model = TTS(language=code, device=self._device)
+            self._models[code] = model
+            self._sample_rate = int(model.hps.data.sampling_rate)
         return self._models[code]
 
     def _speaker_id(self, model, voice: str | None) -> int:

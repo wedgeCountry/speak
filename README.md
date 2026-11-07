@@ -88,7 +88,7 @@ Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
 Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
-accepts any object implementing the protocols in `app/stt.py` / `app/tts.py` /
+accepts any object implementing the protocols in `app/stt.py` / `app/tts/base.py` /
 `app/vad.py`.
 
 ## Test
