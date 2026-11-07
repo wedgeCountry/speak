@@ -74,8 +74,9 @@ after a terminator (`"He left. she stayed."`) is kept in the same sentence.
 ## Run
 
 ```bash
+sudo apt install libcublas12
 pip install -e ".[dev]"
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 4321
 ```
 
 Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,

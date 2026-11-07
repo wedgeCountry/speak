@@ -11,6 +11,8 @@ dependencies = [
     "faster-whisper>=1.1",
     "silero-vad>=5.1",
     "piper-tts>=1.3",
+    "pytest",
+    "httpx"
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,5 @@
+
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 4321
+DEFAULT_BASE_URL = f"https://{DEFAULT_HOST}:{DEFAULT_PORT}"
+INVITATION_URL = f"https://musicbox.wedgecountry.de:{DEFAULT_PORT}"
