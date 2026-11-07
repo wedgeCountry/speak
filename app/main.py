@@ -10,11 +10,16 @@ from .audio import decode_wav, float32_to_pcm16, resample_linear, wav_bytes
 from .config import Settings, get_settings
 from .lid import SileroLangDetector
 from .stt import FasterWhisperSTT, STTStreamSession
-from .tts import KokoroTTS, take_complete_sentences
+from .tts import create_tts_engine, take_complete_sentences
 from .vad import Endpointing, SileroVAD
 
 Language = Literal["en", "de"]
 AutoLanguage = Literal["en", "de", "auto"]
+
+
+def _tts_sample_rate(engine, language: str | None) -> int:
+    sample_rate_for = getattr(engine, "sample_rate_for", None)
+    return sample_rate_for(language) if sample_rate_for else engine.sample_rate
 
 
 class TTSRequest(BaseModel):
@@ -44,7 +49,7 @@ def create_app(
                 min_speech_duration_ms=settings.min_speech_ms,
             )
         if app.state.tts is None:
-            app.state.tts = KokoroTTS(lang_code=settings.tts_lang_code, default_voice=settings.tts_voice)
+            app.state.tts = create_tts_engine(settings)
         yield
 
     app = FastAPI(title="voice-companion", lifespan=lifespan)
@@ -109,13 +114,13 @@ def create_app(
     async def tts(req: TTSRequest):
         audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
         pcm = float32_to_pcm16(audio)
-        return Response(content=wav_bytes(pcm, app.state.tts.sample_rate), media_type="audio/wav")
+        return Response(content=wav_bytes(pcm, _tts_sample_rate(app.state.tts, req.language)), media_type="audio/wav")
 
     @app.websocket("/v1/tts/stream")
     async def tts_stream(ws: WebSocket, language: Language | None = None):
         await ws.accept()
         await ws.send_json(
-            {"type": "start", "sample_rate": app.state.tts.sample_rate, "format": "pcm16", "channels": 1}
+            {"type": "start", "sample_rate": _tts_sample_rate(app.state.tts, language), "format": "pcm16", "channels": 1}
         )
         buf = ""
         try:
