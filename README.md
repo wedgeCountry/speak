@@ -19,6 +19,14 @@ noise, and `SPEECH_PAD_MS` (300 ms) of pre-speech audio is kept so word
 onsets are not clipped. Non-streaming STT uses faster-whisper's VAD filter
 with the same thresholds.
 
+## Sentence splitting
+
+Streaming TTS splits the text buffer into sentences before synthesis
+(`app/tts.py`). A split point is a `[.!?]` followed by whitespace and a
+capitalized next word, excluding a built-in abbreviation list (`Mr.`, `Dr.`,
+`etc.`, ...). Decimals like `3.14` are never split, and a lowercase word
+after a terminator (`"He left. she stayed."`) is kept in the same sentence.
+
 ## Run
 
 ```bash
