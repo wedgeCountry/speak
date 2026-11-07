@@ -26,13 +26,12 @@ and interchangeable without code changes:
 
 | Engine | Module | Languages | Notes |
 |---|---|---|---|
-| `melotts` (default) | `app/tts/melotts.py` | `en` | MeloTTS; speaker via `MELOTTS_SPEAKER` |
-| `piper` (default for `de`) | `app/tts/piper.py` | `en`, `de` | Piper voices from `PIPER_REPO` (`PIPER_VOICE_EN` / `PIPER_VOICE_DE`) |
+| `melotts` | `app/tts/melotts.py` | `en` | MeloTTS; speaker via `MELOTTS_SPEAKER` |
+| `piper` (default) | `app/tts/piper.py` | `en`, `de` | Piper voices from `PIPER_REPO` (`PIPER_VOICE_EN` / `PIPER_VOICE_DE`) |
 
-`TTS_ENGINE` selects the default engine (`melotts` unless overridden);
-`TTS_ENGINE_EN` / `TTS_ENGINE_DE` override it per language. Because MeloTTS
-has no German model, `de` defaults to the `piper` engine. Set
-`TTS_ENGINE_DE=melotts` (or another engine) to change that. Each service
+`TTS_ENGINE` selects the default engine (`piper` unless overridden);
+`TTS_ENGINE_EN` / `TTS_ENGINE_DE` override it per language. MeloTTS
+supports `en` only, so serve German with `piper` (the default). Each service
 exposes its own `sample_rate`, which the endpoints report in WAV headers and
 the streaming `start` event.
 

@@ -30,7 +30,7 @@ def test_unknown_engine_raises_with_available_list():
 
 def test_engine_selection_defaults_and_overrides():
     dispatch = DispatchTTS(Settings())
-    assert dispatch._engine_name("en") == "melotts"
+    assert dispatch._engine_name("en") == "piper"
     assert dispatch._engine_name("de") == "piper"
     dispatch = DispatchTTS(Settings(tts_engine="piper", tts_engine_de=None))
     assert dispatch._engine_name("de") == "piper"
