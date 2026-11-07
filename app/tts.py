@@ -3,17 +3,48 @@ from typing import Iterator, Protocol
 
 import numpy as np
 
-SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
-TERMINAL_RE = re.compile(r"[.!?][\"')\]]?\s*$")
+ABBREVIATIONS = {
+    "mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "jr.", "sr.",
+    "vs.", "etc.", "e.g.", "i.e.", "no.", "fig.",
+}
+
+_BOUNDARY_RE = re.compile(r"([.!?]+)([\"')\]]*)(\s+)")
+_TERMINAL_RE = re.compile(r"([.!?]+)([\"')\]]*)\s*$")
+_WORD_RE = re.compile(r"\S+$")
+_NEXT_WORD_RE = re.compile(r"[\"'(\[]*(\S)")
+
+
+def _is_sentence_end(text: str, term_start: int, term: str) -> bool:
+    before = text[:term_start]
+    word = _WORD_RE.search(before)
+    return not (word and (word.group(0) + term).lower() in ABBREVIATIONS)
+
+
+def _next_word_is_capitalized(text: str, pos: int) -> bool:
+    m = _NEXT_WORD_RE.match(text, pos)
+    return bool(m) and m.group(1).isupper()
 
 
 def take_complete_sentences(text: str) -> tuple[list[str], str]:
-    if TERMINAL_RE.search(text):
-        return [p for p in SENTENCE_RE.split(text) if p.strip()], ""
-    parts = SENTENCE_RE.split(text)
-    if len(parts) == 1:
-        return [], text
-    return [p for p in parts[:-1] if p.strip()], parts[-1]
+    parts: list[str] = []
+    prev = 0
+    for m in _BOUNDARY_RE.finditer(text):
+        if not _is_sentence_end(text, m.start(1), m.group(1)):
+            continue
+        if not _next_word_is_capitalized(text, m.end()):
+            continue
+        piece = text[prev : m.start(3)].strip()
+        if piece:
+            parts.append(piece)
+        prev = m.end()
+    tail = text[prev:]
+    end = _TERMINAL_RE.search(tail)
+    if end and _is_sentence_end(tail, end.start(1), end.group(1)):
+        piece = tail[: end.end()].strip()
+        if piece:
+            parts.append(piece)
+        return parts, ""
+    return parts, tail
 
 
 class TTSEngine(Protocol):
