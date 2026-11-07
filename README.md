@@ -112,7 +112,18 @@ HTTP 429 / failed downloads at startup. To set it up properly:
 
 1. Create a Hugging Face account and a read-only access token at
    <https://huggingface.co/settings/tokens>.
-2. Either log in once (stores the token in `~/.cache/huggingface/token`):
+2. Configure the token for the server process — any one of:
+
+   put it in the `.env` file at the repo root (see `.env.example`, loaded
+   automatically on startup, gitignored):
+
+   ```bash
+   cp .env.example .env   # then edit
+   # .env:
+   HF_TOKEN=hf_...
+   ```
+
+   or log in once (stores the token in `~/.cache/huggingface/token`):
 
    ```bash
    huggingface-cli login
@@ -123,6 +134,9 @@ HTTP 429 / failed downloads at startup. To set it up properly:
    ```bash
    export HF_TOKEN=hf_...
    ```
+
+   The `.env` variant is the recommended one for local runs; `huggingface-cli
+   login` / `export` are better for systemd services and shared machines.
 
 3. Optionally choose the cache location and pre-download the models, so the
    first request does not have to wait on the network:

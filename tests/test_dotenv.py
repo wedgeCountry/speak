@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 from app.config import Settings, load_dotenv
 
 
@@ -35,3 +37,12 @@ def test_settings_reads_values_from_dotenv(tmp_path, monkeypatch):
     settings = Settings.from_env()
     assert settings.stt_model == "large"
     assert settings.silence_ms == 321
+
+
+def test_hf_token_from_dotenv_is_seen_by_huggingface_hub(tmp_path, monkeypatch):
+    huggingface_hub = pytest.importorskip("huggingface_hub")
+    env = tmp_path / ".env"
+    env.write_text("HF_TOKEN=hf_test_dummy\n")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    load_dotenv(env)
+    assert huggingface_hub.get_token() == "hf_test_dummy"
