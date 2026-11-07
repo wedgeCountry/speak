@@ -3,6 +3,7 @@ from typing import Protocol
 import numpy as np
 
 from .audio import pcm16_to_float32
+from .lid import SUPPORTED_LANGUAGES
 from .vad import Endpointing
 
 
@@ -10,6 +11,8 @@ class STTEngine(Protocol):
     sample_rate: int
 
     def transcribe(self, audio: np.ndarray, language: str | None = None, vad: bool = True) -> str: ...
+
+    def detect_language(self, audio: np.ndarray) -> tuple[str, float]: ...
 
 
 class FasterWhisperSTT:
@@ -40,6 +43,13 @@ class FasterWhisperSTT:
         segments, _ = self._model.transcribe(audio, language=language, **kwargs)
         return " ".join(s.text.strip() for s in segments if s.text.strip()).strip()
 
+    def detect_language(self, audio: np.ndarray) -> tuple[str, float]:
+        language, probability, all_probs = self._model.detect_language(audio)
+        allowed = [p for p in all_probs if p[0] in SUPPORTED_LANGUAGES]
+        if allowed:
+            return max(allowed, key=lambda p: p[1])
+        return language or SUPPORTED_LANGUAGES[0], probability
+
 
 class STTStreamSession:
     def __init__(
@@ -48,35 +58,58 @@ class STTStreamSession:
         endpointing: Endpointing,
         language: str | None = None,
         partial_every_ms: int = 2000,
+        detector=None,
     ):
         self.engine = engine
         self.endpointing = endpointing
         self.language = language
+        self.language_probability: float | None = None
+        self.detector = detector
         self.partial_every = int(round(endpointing.sr * partial_every_ms / 1000))
         self._since_partial = 0
+        self._just_detected = False
+
+    def _resolve_language(self, seg: np.ndarray) -> str:
+        if self.language is None:
+            if self.detector is not None:
+                self.language, self.language_probability = self.detector.detect(seg)
+            else:
+                self.language, self.language_probability = self.engine.detect_language(seg)
+            self._just_detected = True
+        return self.language
+
+    def _event(self, kind: str, text: str, language: str) -> dict:
+        event = {"type": kind, "text": text, "language": language}
+        if self._just_detected:
+            event["language_probability"] = self.language_probability
+            self._just_detected = False
+        return event
 
     def feed(self, pcm: bytes) -> list[dict]:
         events: list[dict] = []
         x = pcm16_to_float32(pcm)
         for seg in self.endpointing.push(x):
-            text = self.engine.transcribe(seg, language=self.language, vad=True)
+            language = self._resolve_language(seg)
+            text = self.engine.transcribe(seg, language=language, vad=True)
             if text:
-                events.append({"type": "final", "text": text})
+                events.append(self._event("final", text, language))
         self._since_partial += x.size
         if self.endpointing.current_segment_samples >= self.partial_every and self._since_partial >= self.partial_every:
             self._since_partial = 0
             seg = self.endpointing.current_segment_audio()
             if seg is not None and seg.size > 0:
-                text = self.engine.transcribe(seg, language=self.language, vad=True)
+                language = self._resolve_language(seg)
+                text = self.engine.transcribe(seg, language=language, vad=True)
                 if text:
-                    events.append({"type": "partial", "text": text})
+                    events.append(self._event("partial", text, language))
         return events
 
     def finish(self) -> list[dict]:
         events: list[dict] = []
         for seg in self.endpointing.flush():
-            text = self.engine.transcribe(seg, language=self.language, vad=True)
+            language = self._resolve_language(seg)
+            text = self.engine.transcribe(seg, language=language, vad=True)
             if text:
-                events.append({"type": "final", "text": text})
+                events.append(self._event("final", text, language))
         events.append({"type": "done"})
         return events

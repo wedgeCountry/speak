@@ -25,8 +25,11 @@ class FakeVAD:
 class FakeSTT:
     sample_rate = SR
 
-    def __init__(self):
+    def __init__(self, detected_language="en", detected_probability=0.99):
         self.languages = []
+        self.detect_calls = 0
+        self.detected_language = detected_language
+        self.detected_probability = detected_probability
 
     def transcribe(self, audio, language=None, vad=True):
         self.languages.append(language)
@@ -34,6 +37,21 @@ class FakeSTT:
             return ""
         seconds = audio.size / SR
         return f"heard {seconds:.1f}s"
+
+    def detect_language(self, audio):
+        self.detect_calls += 1
+        return self.detected_language, self.detected_probability
+
+
+class FakeLID:
+    def __init__(self, language="de", probability=0.97):
+        self.language = language
+        self.probability = probability
+        self.calls = 0
+
+    def detect(self, audio):
+        self.calls += 1
+        return self.language, self.probability
 
 
 class FakeTTS:
@@ -61,15 +79,17 @@ def make_wav_pcm(seconds, sr=SR, freq=220.0):
     return (x * 32767.0).astype(np.int16).tobytes()
 
 
-def make_client(vad_pattern=None, settings=None):
+def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None):
     from fastapi.testclient import TestClient
 
     settings = settings or Settings()
+    lid = lid or FakeLID()
     client_app = create_app(
         settings=settings,
-        stt_engine=FakeSTT(),
+        stt_engine=stt_engine or FakeSTT(),
         tts_engine=FakeTTS(),
         vad_factory=lambda: FakeVAD(vad_pattern or []),
+        lid_factory=lambda: lid,
     )
     return TestClient(client_app)
 

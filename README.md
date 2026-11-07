@@ -19,6 +19,24 @@ field in the `/v1/tts` JSON body. When omitted, the server defaults apply
 (`STT_LANGUAGE` / `TTS_LANG_CODE`). STT passes the code straight to the
 transcriber; TTS maps `en` to Kokoro lang code `a` and `de` to `de`.
 
+### Automatic language detection
+
+The STT endpoints also accept `language=auto` (or omit the parameter when
+`STT_LANGUAGE` is unset) to detect the spoken language automatically,
+restricted to `en`/`de`:
+
+- `POST /v1/stt?language=auto` detects the language with the Whisper model's
+  built-in detector and returns
+  `{"text": ..., "language": "de", "language_probability": 0.93}`.
+- `WS /v1/stt/stream?language=auto` detects the language with a Silero
+  language classifier (`app/lid.py`) on the first speech segment, pins it for
+  the rest of the session, and includes `language` in every `partial` /
+  `final` event (`language_probability` on the event where detection
+  happened).
+
+An explicit `en`/`de` always wins over detection. The detected language can
+be passed on to the TTS endpoints for a full en/de voice loop.
+
 ## Silence handling
 
 Streaming STT runs a Silero VAD frame classifier plus an endpointing state

@@ -8,11 +8,13 @@ from pydantic import BaseModel
 
 from .audio import decode_wav, float32_to_pcm16, resample_linear, wav_bytes
 from .config import Settings, get_settings
+from .lid import SileroLangDetector
 from .stt import FasterWhisperSTT, STTStreamSession
 from .tts import KokoroTTS, take_complete_sentences
 from .vad import Endpointing, SileroVAD
 
 Language = Literal["en", "de"]
+AutoLanguage = Literal["en", "de", "auto"]
 
 
 class TTSRequest(BaseModel):
@@ -26,6 +28,7 @@ def create_app(
     stt_engine=None,
     tts_engine=None,
     vad_factory=None,
+    lid_factory=None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -51,21 +54,27 @@ def create_app(
     app.state.vad_factory = vad_factory or (
         lambda: SileroVAD(threshold=settings.vad_threshold, sample_rate=settings.sample_rate)
     )
+    app.state.lid_factory = lid_factory or (lambda: SileroLangDetector(sample_rate=settings.sample_rate))
 
     @app.get("/health")
     async def health():
         return {"status": "ok"}
 
     @app.post("/v1/stt")
-    async def stt(file: UploadFile = File(...), language: Language | None = None):
+    async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None):
         data = await file.read()
         x, sr = decode_wav(data)
         x = resample_linear(x, sr, settings.sample_rate)
-        text = app.state.stt.transcribe(x, language=language or settings.stt_language, vad=True)
-        return {"text": text}
+        lang = language if language in ("en", "de") else (settings.stt_language if language is None else None)
+        if lang is None:
+            lang, probability = app.state.stt.detect_language(x)
+            text = app.state.stt.transcribe(x, language=lang, vad=True)
+            return {"text": text, "language": lang, "language_probability": probability}
+        text = app.state.stt.transcribe(x, language=lang, vad=True)
+        return {"text": text, "language": lang}
 
     @app.websocket("/v1/stt/stream")
-    async def stt_stream(ws: WebSocket, language: Language | None = None):
+    async def stt_stream(ws: WebSocket, language: AutoLanguage | None = None):
         await ws.accept()
         endpointing = Endpointing(
             app.state.vad_factory(),
@@ -77,8 +86,9 @@ def create_app(
         session = STTStreamSession(
             app.state.stt,
             endpointing,
-            language=language or settings.stt_language,
+            language=language if language in ("en", "de") else (settings.stt_language if language is None else None),
             partial_every_ms=settings.partial_every_ms,
+            detector=app.state.lid_factory(),
         )
         try:
             while True:
