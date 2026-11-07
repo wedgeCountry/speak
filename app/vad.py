@@ -17,8 +17,10 @@ class FrameVAD:
 
 class SileroVAD(FrameVAD):
     def __init__(self, threshold: float = 0.5, sample_rate: int = 16000):
+        import torch
         from silero_vad import load_silero_vad
 
+        self._torch = torch
         self._model = load_silero_vad(onnx=True)
         self._threshold = threshold
         self._sr = sample_rate
@@ -39,7 +41,7 @@ class SileroVAD(FrameVAD):
             return False
         chunk = buf[: self._window]
         self._leftover = buf[self._window :]
-        prob = float(self._model(chunk, self._sr))
+        prob = float(self._model(self._torch.from_numpy(chunk), self._sr))
         return prob >= self._threshold
 
 
