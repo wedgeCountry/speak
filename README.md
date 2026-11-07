@@ -28,7 +28,6 @@ and interchangeable without code changes:
 |---|---|---|---|
 | `melotts` (default) | `app/tts/melotts.py` | `en` | MeloTTS; speaker via `MELOTTS_SPEAKER` |
 | `piper` (default for `de`) | `app/tts/piper.py` | `en`, `de` | Piper voices from `PIPER_REPO` (`PIPER_VOICE_EN` / `PIPER_VOICE_DE`) |
-| `kokoro` | `app/tts/kokoro.py` | `en` | Kokoro; voice via `TTS_VOICE` |
 
 `TTS_ENGINE` selects the default engine (`melotts` unless overridden);
 `TTS_ENGINE_EN` / `TTS_ENGINE_DE` override it per language. Because MeloTTS
@@ -82,7 +81,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
 `STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`,
-`TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `TTS_LANG_CODE`, `MELOTTS_SPEAKER`,
+`TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `MELOTTS_SPEAKER`,
 `PIPER_REPO`, `PIPER_VOICE_EN`, `PIPER_VOICE_DE`, `SILENCE_MS`,
 `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.

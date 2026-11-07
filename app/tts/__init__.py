@@ -1,11 +1,6 @@
 from .base import TTSEngine, take_complete_sentences
-from .kokoro import KokoroTTS
 
-__all__ = ["TTSEngine", "KokoroTTS", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES"]
-
-
-def _build_kokoro(settings):
-    return KokoroTTS(lang_code=settings.tts_lang_code, default_voice=settings.tts_voice)
+__all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES"]
 
 
 def _build_melotts(settings):
@@ -29,7 +24,6 @@ def _build_piper(settings):
 
 
 TTS_ENGINES = {
-    "kokoro": _build_kokoro,
     "melotts": _build_melotts,
     "piper": _build_piper,
 }

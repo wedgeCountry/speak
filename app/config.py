@@ -29,8 +29,7 @@ class Settings:
     tts_engine_en: str | None = None
     tts_engine_de: str | None = "piper"
     tts_device: str = "auto"
-    tts_voice: str = "af_heart"
-    tts_lang_code: str = "a"
+    tts_voice: str | None = None
     melotts_speaker: str | None = None
     piper_repo: str = "rhasspy/piper-voices"
     piper_voice_en: str = "en_US-lessac-high"
@@ -56,8 +55,7 @@ class Settings:
             tts_engine_en=_env_opt("TTS_ENGINE_EN"),
             tts_engine_de=_env_str("TTS_ENGINE_DE", "piper") or None,
             tts_device=_env_str("TTS_DEVICE", "auto"),
-            tts_voice=_env_str("TTS_VOICE", "af_heart"),
-            tts_lang_code=_env_str("TTS_LANG_CODE", "a"),
+            tts_voice=_env_opt("TTS_VOICE"),
             melotts_speaker=_env_opt("MELOTTS_SPEAKER"),
             piper_repo=_env_str("PIPER_REPO", "rhasspy/piper-voices"),
             piper_voice_en=_env_str("PIPER_VOICE_EN", "en_US-lessac-high"),
