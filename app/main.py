@@ -12,7 +12,7 @@ from .audio import decode_wav, float32_to_pcm16, resample_linear, wav_bytes
 from .chat import ChatSession
 from .config import Settings, get_settings
 from .lid import SileroLangDetector
-from .lm import create_lm_client
+from .llm import create_llm_client
 from .stt import FasterWhisperSTT, STTStreamSession
 from .tts import create_tts_engine, take_complete_sentences
 from .vad import Endpointing, SileroVAD
@@ -41,7 +41,7 @@ def create_app(
     tts_engine=None,
     vad_factory=None,
     lid_factory=None,
-    lm_client=None,
+    llm_client=None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -58,15 +58,15 @@ def create_app(
             )
         if app.state.tts is None:
             app.state.tts = create_tts_engine(settings)
-        if app.state.lm is None:
-            app.state.lm = create_lm_client(settings)
+        if app.state.llm is None:
+            app.state.llm = create_llm_client(settings)
         yield
 
     app = FastAPI(title="voice-companion", lifespan=lifespan)
     app.state.settings = settings
     app.state.stt = stt_engine
     app.state.tts = tts_engine
-    app.state.lm = lm_client
+    app.state.llm = llm_client
     app.state.vad_factory = vad_factory or (
         lambda: SileroVAD(threshold=settings.vad_threshold, sample_rate=settings.sample_rate)
     )
@@ -194,7 +194,7 @@ def create_app(
                     session = ChatSession(
                         stt=app.state.stt,
                         tts=app.state.tts,
-                        lm=app.state.lm,
+                        llm=app.state.llm,
                         endpointing=Endpointing(
                             app.state.vad_factory(),
                             sample_rate=settings.sample_rate,

@@ -14,14 +14,14 @@ TURN = [True] * 10 + [False] * 25
 TURN_FRAMES = len(TURN)
 
 
-def make_mock_lm(calls, reply="Mock reply."):
-    from app.lm import ChatCompletionsLM
+def make_mock_llm(calls, reply="Mock reply."):
+    from app.llm import ChatCompletionsLLM
 
     def handler(request):
         calls.append(request)
         return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
 
-    return ChatCompletionsLM(
+    return ChatCompletionsLLM(
         base_url="http://mock-llm/v1",
         model="mock-model",
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
@@ -43,14 +43,14 @@ def receive_until(ws, predicate, limit=50):
     raise AssertionError(f"no matching event within {limit} frames; got: {events}")
 
 
-def lm_bodies(calls):
+def llm_bodies(calls):
     return [json.loads(c.content) for c in calls]
 
 
 def test_chat_full_round_trip_with_instructions():
     calls = []
-    lm = make_mock_lm(calls)
-    client = make_client(vad_pattern=TURN, lm_client=lm)
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=TURN, llm_client=llm)
     with client.websocket_connect("/v1/chat") as ws:
         ws.send_text(json.dumps({
             "type": "session.start",
@@ -76,7 +76,7 @@ def test_chat_full_round_trip_with_instructions():
         pcm = base64.b64decode(audio_delta["delta"])
         assert len(pcm) > 0 and len(pcm) % 2 == 0
 
-        bodies = lm_bodies(calls)
+        bodies = llm_bodies(calls)
         assert len(bodies) == 1
         assert bodies[0]["model"] == "mock-model"
         assert str(calls[0].url) == "http://mock-llm/v1/chat/completions"
@@ -94,8 +94,8 @@ def test_chat_full_round_trip_with_instructions():
 
 def test_chat_append_acks_echo_client_event_id():
     calls = []
-    lm = make_mock_lm(calls)
-    client = make_client(vad_pattern=[], lm_client=lm)
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=[], llm_client=llm)
     with client.websocket_connect("/v1/chat") as ws:
         ws.send_text(json.dumps({"type": "session.start", "instructions": "Be brief.", "input": []}))
         assert ws.receive_json()["type"] == "session.started"
@@ -118,10 +118,10 @@ def test_chat_append_acks_echo_client_event_id():
         assert ws.receive_json()["type"] == "session.closed"
 
 
-def test_chat_instructions_append_changes_next_lm_call():
+def test_chat_instructions_append_changes_next_llm_call():
     calls = []
-    lm = make_mock_lm(calls)
-    client = make_client(vad_pattern=TURN, lm_client=lm)
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=TURN, llm_client=llm)
     with client.websocket_connect("/v1/chat") as ws:
         ws.send_text(json.dumps({"type": "session.start", "instructions": "Be brief.", "input": []}))
         assert ws.receive_json()["type"] == "session.started"
@@ -129,7 +129,7 @@ def test_chat_instructions_append_changes_next_lm_call():
         for _ in range(TURN_FRAMES):
             send_audio(ws)
         receive_until(ws, lambda e: e["type"] == "session.output_audio.delta")
-        assert lm_bodies(calls)[0]["messages"][0]["content"] == "Be brief."
+        assert llm_bodies(calls)[0]["messages"][0]["content"] == "Be brief."
 
         ws.send_text(json.dumps({"type": "session.instructions.append", "event_id": "e1", "content": "Speak German now."}))
         assert ws.receive_json()["type"] == "session.instructions.appended"
@@ -139,9 +139,9 @@ def test_chat_instructions_append_changes_next_lm_call():
         receive_until(ws, lambda e: e["type"] == "session.output_audio.delta")
 
         assert len(calls) == 2
-        bodies = lm_bodies(calls)
+        bodies = llm_bodies(calls)
         assert bodies[1]["messages"][0] == {"role": "system", "content": "Speak German now."}
-        # thinking/commentary context is visible to the LM as conversation messages
+        # thinking/commentary context is visible to the LLM as conversation messages
         assert any(m["role"] == "assistant" and m["content"] == "Mock reply." for m in bodies[1]["messages"])
 
         ws.send_text(json.dumps({"type": "session.close"}))
@@ -150,8 +150,8 @@ def test_chat_instructions_append_changes_next_lm_call():
 
 def test_chat_error_before_session_start():
     calls = []
-    lm = make_mock_lm(calls)
-    client = make_client(vad_pattern=[], lm_client=lm)
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=[], llm_client=llm)
     with client.websocket_connect("/v1/chat") as ws:
         send_audio(ws)
         ev = ws.receive_json()
@@ -161,8 +161,8 @@ def test_chat_error_before_session_start():
 
 def test_chat_unknown_frame_type_is_error():
     calls = []
-    lm = make_mock_lm(calls)
-    client = make_client(vad_pattern=[], lm_client=lm)
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=[], llm_client=llm)
     with client.websocket_connect("/v1/chat") as ws:
         ws.send_text(json.dumps({"type": "session.start", "instructions": "", "input": []}))
         assert ws.receive_json()["type"] == "session.started"

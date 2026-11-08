@@ -3,12 +3,12 @@ from typing import Protocol
 import httpx
 
 
-class LMClient(Protocol):
+class LLMClient(Protocol):
     async def complete(self, instructions: str, messages: list[dict]) -> str: ...
 
 
-class ChatCompletionsLM:
-    """Minimal chat-completions-compatible LM client (Ollama/OpenAI style).
+class ChatCompletionsLLM:
+    """Minimal chat-completions-compatible LLM client (Ollama/OpenAI style).
 
     The current instructions are always sent as the system message so the
     caller (fdc) controls the companion's behavior through the
@@ -42,8 +42,8 @@ class ChatCompletionsLM:
         return data["choices"][0]["message"]["content"]
 
 
-def create_lm_client(settings) -> ChatCompletionsLM:
-    return ChatCompletionsLM(
+def create_llm_client(settings) -> ChatCompletionsLLM:
+    return ChatCompletionsLLM(
         base_url=settings.llm_base_url,
         model=settings.llm_model,
         api_key=settings.llm_api_key,

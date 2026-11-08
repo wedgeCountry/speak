@@ -161,7 +161,7 @@ cover it as well.
 
 For [full-duplex-code](https://github.com/wedgeCountry/full_duplex_code) (`--voice-provider answer`)
 the server exposes one combined WebSocket per conversation that chains VAD/STT,
-a server-side LM, and TTS. All frames are JSON text frames; audio is 24 kHz
+a server-side LLM, and TTS. All frames are JSON text frames; audio is 24 kHz
 PCM16 mono, base64-encoded in `audio`/`delta` fields (resampled internally:
 24 kHz -> 16 kHz for faster-whisper, TTS engine rate -> 24 kHz out). The
 existing `/v1/stt*` and `/v1/tts*` endpoints are unchanged.
@@ -191,16 +191,16 @@ Server -> client:
 
 ### The `instructions` parameter
 
-The LM stage sits between STT and TTS and is configured by environment
+The LLM stage sits between STT and TTS and is configured by environment
 variables: `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`, i.e. Ollama),
-`LLM_MODEL`, and optional `LLM_API_KEY`. Every LM call (chat-completions
+`LLM_MODEL`, and optional `LLM_API_KEY`. Every LLM call (chat-completions
 compatible) carries the current instructions as the **system message**:
 `session.start.instructions` sets them, and each `session.instructions.append`
 replaces them for subsequent calls. Concretely the request body is
 `{"model": ..., "messages": [{"role": "system", "content": instructions}, ...]}`.
 `thinking` appends are added as developer context messages, `commentary`
 appends as assistant text to speak. Server-side VAD/turn detection
-(`app/vad.py`) decides when the LM is invoked. `CHAT_MAX_MINUTES` (default 10)
+(`app/vad.py`) decides when the LLM is invoked. `CHAT_MAX_MINUTES` (default 10)
 caps the length of one `/v1/chat` session; on expiry the server sends
 `session.closed` with reason `max_duration`.
 

@@ -180,7 +180,7 @@ def make_lid_factory():
     return lambda: OnnxLangDetector()
 
 
-def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, lm_client=None):
+def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, llm_client=None):
     from fastapi.testclient import TestClient
 
     settings = settings or Settings()
@@ -191,7 +191,7 @@ def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, lm_c
         tts_engine=FakeTTS(),
         vad_factory=lambda: FakeVAD(vad_pattern or []),
         lid_factory=lambda: lid,
-        lm_client=lm_client,
+        llm_client=llm_client,
     )
     return TestClient(client_app)
 

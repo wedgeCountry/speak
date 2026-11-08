@@ -11,18 +11,18 @@ STT_SAMPLE_RATE = 16000
 
 
 class ChatSession:
-    """One `WS /v1/chat` conversation: VAD/STT -> LM -> TTS.
+    """One `WS /v1/chat` conversation: VAD/STT -> LLM -> TTS.
 
     Input audio arrives as 24 kHz PCM16, is resampled to 16 kHz for the
     STT engine; TTS output is resampled back to 24 kHz. Server-side
-    endpointing decides when a finished utterance is sent to the LM.
+    endpointing decides when a finished utterance is sent to the LLM.
     """
 
     def __init__(
         self,
         stt,
         tts,
-        lm,
+        llm,
         endpointing,
         language: str | None = None,
         partial_every_ms: int = 2000,
@@ -31,7 +31,7 @@ class ChatSession:
     ):
         self.stt = stt
         self.tts = tts
-        self.lm = lm
+        self.llm = llm
         self.endpointing = endpointing
         self.instructions = ""
         self.history: list[dict] = []
@@ -62,7 +62,7 @@ class ChatSession:
             text = ev["text"]
             self.history.append({"role": "user", "content": text})
             events.append({"type": "session.input_transcript.delta", "delta": text})
-            reply = await self.lm.complete(self.instructions, self.history)
+            reply = await self.llm.complete(self.instructions, self.history)
             self.history.append({"role": "assistant", "content": reply})
             events.append({"type": "session.output_transcript.delta", "delta": reply})
             events.extend(self._speak(reply, ev.get("language")))
