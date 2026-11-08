@@ -170,3 +170,31 @@ def test_chat_unknown_frame_type_is_error():
         ev = ws.receive_json()
         assert ev["type"] == "error"
         assert "session.bogus" in ev["error"]["message"]
+
+
+def test_chat_start_input_content_parts_normalized_to_text():
+    calls = []
+    llm = make_mock_llm(calls)
+    client = make_client(vad_pattern=TURN, llm_client=llm)
+    with client.websocket_connect("/v1/chat") as ws:
+        ws.send_text(json.dumps({
+            "type": "session.start",
+            "instructions": "Be brief.",
+            "input": [
+                {"role": "user", "content": [{"type": "input_text", "text": "hello"}, {"type": "input_text", "text": "there"}]},
+                {"role": "assistant", "content": "Hi! How can I help?"},
+            ],
+        }))
+        assert ws.receive_json()["type"] == "session.started"
+
+        for _ in range(TURN_FRAMES):
+            send_audio(ws)
+        receive_until(ws, lambda e: e["type"] == "session.output_audio.delta")
+
+        messages = llm_bodies(calls)[0]["messages"]
+        assert {"role": "user", "content": "hello there"} in messages
+        assert {"role": "assistant", "content": "Hi! How can I help?"} in messages
+        assert all(isinstance(m["content"], str) for m in messages)
+
+        ws.send_text(json.dumps({"type": "session.close"}))
+        assert ws.receive_json()["type"] == "session.closed"

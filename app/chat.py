@@ -10,6 +10,20 @@ CHAT_SAMPLE_RATE = 24000
 STT_SAMPLE_RATE = 16000
 
 
+def _content_to_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "input_text":
+                parts.append(str(part.get("text", "")))
+            elif isinstance(part, str):
+                parts.append(part)
+        return " ".join(p for p in parts if p)
+    return str(content) if content else "", 
+
+
 class ChatSession:
     """One `WS /v1/chat` conversation: VAD/STT -> LLM -> TTS.
 
@@ -48,7 +62,7 @@ class ChatSession:
         self.instructions = instructions or ""
         for item in input_items or []:
             role = item.get("role", "user")
-            content = item.get("content", "")
+            content = _content_to_text(item.get("content", ""))
             if content:
                 self.history.append({"role": role, "content": content})
         return {"type": "session.started", "session": {"id": self.session_id}}
