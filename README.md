@@ -8,6 +8,7 @@ Local voice companion service on a single GPU machine. Four endpoints:
 | `WS /v1/stt/stream` | streaming | binary PCM16 chunks (16 kHz mono) + `{"type":"end"}` | JSON events `partial` / `final` / `done` |
 | `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ..., "language": ...}` | WAV audio |
 | `WS /v1/tts/stream` | streaming | JSON `{"type":"text","text":...}` chunks + `{"type":"end"}` | `start` event, binary PCM16 chunks (24 kHz), `done` |
+| `WS /v1/chat` | streaming | JSON frames, PCM16 audio as base64 (24 kHz) | JSON frames, PCM16 audio as base64 (24 kHz) |
 
 ## Languages
 
@@ -83,7 +84,8 @@ Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
 `STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`,
 `TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `MELOTTS_SPEAKER`,
 `PIPER_REPO`, `PIPER_VOICE_EN`, `PIPER_VOICE_DE`, `SILENCE_MS`,
-`MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`.
+`MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`, plus `LLM_BASE_URL`,
+`LLM_MODEL`, `LLM_API_KEY`, `CHAT_MAX_MINUTES` for `WS /v1/chat`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
 Instead of exporting the variables in the shell, put them in a `.env` file
@@ -154,6 +156,53 @@ Once everything is cached you can run fully offline with `HF_HUB_OFFLINE=1`.
 The language detector (`app/lid.py`) loads its ONNX classifier straight from
 the HF Hub — no `torch.hub` involved — so the token and cache setup above
 cover it as well.
+
+## fdc integration (`WS /v1/chat`)
+
+For [full-duplex-code](https://github.com/wedgeCountry/full_duplex_code) (`--voice-provider answer`)
+the server exposes one combined WebSocket per conversation that chains VAD/STT,
+a server-side LLM, and TTS. All frames are JSON text frames; audio is 24 kHz
+PCM16 mono, base64-encoded in `audio`/`delta` fields (resampled internally:
+24 kHz -> 16 kHz for faster-whisper, TTS engine rate -> 24 kHz out). The
+existing `/v1/stt*` and `/v1/tts*` endpoints are unchanged.
+
+Client -> server:
+
+| frame | fields | meaning |
+| --- | --- | --- |
+| `session.start` | `instructions`, `input[]` | begin session: system instructions + prior conversation items |
+| `session.input_audio.append` | `audio` | microphone PCM, real-time paced, 24 kHz PCM16 base64 |
+| `session.thinking.append` | `event_id`, `content` | silent context: what the agent did (hidden from speech) |
+| `session.commentary.append` | `event_id`, `content` | text the companion should say aloud |
+| `session.instructions.append` | `event_id`, `content` | standing instruction, countermanding earlier ones |
+| `session.close` | — | end the session |
+
+Server -> client:
+
+| frame | fields | meaning |
+| --- | --- | --- |
+| `session.started` | `session: { id }` | all stages ready; sent once, within 20 s of connect |
+| `session.output_audio.delta` | `delta` | companion speech, 24 kHz PCM16 base64 |
+| `session.input_transcript.delta` | `delta` | operator's words as recognized |
+| `session.output_transcript.delta` | `delta` | companion's words as spoken |
+| `session.thinking.appended` / `session.commentary.appended` / `session.instructions.appended` | `client_event_id` | ack of an append; echoes the `event_id` |
+| `session.closed` | `reason` | session ended cleanly |
+| `error` | `error: { message }` | fatal; the client aborts the session |
+
+### The `instructions` parameter
+
+The LLM stage sits between STT and TTS and is configured by environment
+variables: `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`, i.e. Ollama),
+`LLM_MODEL`, and optional `LLM_API_KEY`. Every LLM call (chat-completions
+compatible) carries the current instructions as the **system message**:
+`session.start.instructions` sets them, and each `session.instructions.append`
+replaces them for subsequent calls. Concretely the request body is
+`{"model": ..., "messages": [{"role": "system", "content": instructions}, ...]}`.
+`thinking` appends are added as developer context messages, `commentary`
+appends as assistant text to speak. Server-side VAD/turn detection
+(`app/vad.py`) decides when the LLM is invoked. `CHAT_MAX_MINUTES` (default 10)
+caps the length of one `/v1/chat` session; on expiry the server sends
+`session.closed` with reason `max_duration`.
 
 ## Test
 
