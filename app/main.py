@@ -1,4 +1,6 @@
+import base64
 import json
+import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -7,8 +9,10 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from .audio import decode_wav, float32_to_pcm16, resample_linear, wav_bytes
+from .chat import ChatSession
 from .config import Settings, get_settings
 from .lid import SileroLangDetector
+from .lm import create_lm_client
 from .stt import FasterWhisperSTT, STTStreamSession
 from .tts import create_tts_engine, take_complete_sentences
 from .vad import Endpointing, SileroVAD
@@ -37,6 +41,7 @@ def create_app(
     tts_engine=None,
     vad_factory=None,
     lid_factory=None,
+    lm_client=None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -53,12 +58,15 @@ def create_app(
             )
         if app.state.tts is None:
             app.state.tts = create_tts_engine(settings)
+        if app.state.lm is None:
+            app.state.lm = create_lm_client(settings)
         yield
 
     app = FastAPI(title="voice-companion", lifespan=lifespan)
     app.state.settings = settings
     app.state.stt = stt_engine
     app.state.tts = tts_engine
+    app.state.lm = lm_client
     app.state.vad_factory = vad_factory or (
         lambda: SileroVAD(threshold=settings.vad_threshold, sample_rate=settings.sample_rate)
     )
@@ -155,6 +163,73 @@ def create_app(
                         if not await _synthesize_and_send(ws, [buf], ctrl.get("voice") or settings.tts_voice, language):
                             break
                     await ws.send_json({"type": "done"})
+                    break
+        except WebSocketDisconnect:
+            pass
+
+    @app.websocket("/v1/chat")
+    async def chat(ws: WebSocket):
+        await ws.accept()
+        session: ChatSession | None = None
+        started_at = time.monotonic()
+        try:
+            while True:
+                if settings.chat_max_minutes > 0 and time.monotonic() - started_at > settings.chat_max_minutes * 60:
+                    if session is not None:
+                        await ws.send_json({"type": "session.closed", "reason": "max_duration"})
+                    break
+                msg = await ws.receive()
+                if msg.get("text") is None:
+                    continue
+                try:
+                    ctrl = json.loads(msg["text"])
+                except json.JSONDecodeError:
+                    await ws.send_json({"type": "error", "error": {"message": "invalid JSON frame"}})
+                    break
+                kind = ctrl.get("type")
+                if kind == "session.start":
+                    if session is not None:
+                        await ws.send_json({"type": "error", "error": {"message": "session already started"}})
+                        break
+                    session = ChatSession(
+                        stt=app.state.stt,
+                        tts=app.state.tts,
+                        lm=app.state.lm,
+                        endpointing=Endpointing(
+                            app.state.vad_factory(),
+                            sample_rate=settings.sample_rate,
+                            min_speech_ms=settings.min_speech_ms,
+                            silence_ms=settings.silence_ms,
+                            speech_pad_ms=settings.speech_pad_ms,
+                        ),
+                        language=_resolve_stt_language(None, settings.stt_language),
+                        partial_every_ms=settings.partial_every_ms,
+                        detector=app.state.lid_factory(),
+                    )
+                    await ws.send_json(await session.start(ctrl.get("instructions", ""), ctrl.get("input") or []))
+                elif session is None:
+                    await ws.send_json({"type": "error", "error": {"message": "session.start required first"}})
+                    break
+                elif kind == "session.input_audio.append":
+                    try:
+                        pcm = base64.b64decode(ctrl.get("audio", ""), validate=True)
+                    except ValueError:
+                        await ws.send_json({"type": "error", "error": {"message": "invalid base64 audio"}})
+                        break
+                    for event in await session.append_audio(pcm):
+                        await ws.send_json(event)
+                elif kind == "session.thinking.append":
+                    await ws.send_json(await session.append_thinking(ctrl.get("event_id"), ctrl.get("content", "")))
+                elif kind == "session.commentary.append":
+                    for event in await session.append_commentary(ctrl.get("event_id"), ctrl.get("content", "")):
+                        await ws.send_json(event)
+                elif kind == "session.instructions.append":
+                    await ws.send_json(await session.append_instructions(ctrl.get("event_id"), ctrl.get("content", "")))
+                elif kind == "session.close":
+                    await ws.send_json(await session.close())
+                    break
+                else:
+                    await ws.send_json({"type": "error", "error": {"message": f"unknown frame type: {kind!r}"}})
                     break
         except WebSocketDisconnect:
             pass
