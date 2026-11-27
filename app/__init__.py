@@ -1,5 +1,8 @@
 
-DEFAULT_HOST = "0.0.0.0"
-DEFAULT_PORT = 4321
+from .config import get_settings
+
+_settings = get_settings()
+
+DEFAULT_HOST = _settings.host
+DEFAULT_PORT = _settings.port
 DEFAULT_BASE_URL = f"https://{DEFAULT_HOST}:{DEFAULT_PORT}"
-INVITATION_URL = f"https://musicbox.wedgecountry.de:{DEFAULT_PORT}"

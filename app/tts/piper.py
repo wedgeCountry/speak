@@ -14,8 +14,14 @@ def _voice_paths(repo: str, voice_id: str) -> tuple[str, str]:
 
 
 class PiperService(BaseTTSEngine):
-    def __init__(self, repo: str = "rhasspy/piper-voices", voices: dict[str, str] | None = None):
+    def __init__(
+        self,
+        repo: str = "rhasspy/piper-voices",
+        voices: dict[str, str] | None = None,
+        device: str = "cpu",
+    ):
         self._repo = repo
+        self._use_cuda = device in ("cuda", "auto")  # "auto" already resolved by caller
         self._voice_ids = {**DEFAULT_VOICES, **(voices or {})}
         self._voices: dict[str, object] = {}
 
@@ -34,7 +40,7 @@ class PiperService(BaseTTSEngine):
             model_path, config_path = _voice_paths(self._repo, voice_id)
             model = hf_hub_download(self._repo, model_path)
             config = hf_hub_download(self._repo, config_path)
-            self._voices[voice_id] = PiperVoice.load(model, config)
+            self._voices[voice_id] = PiperVoice.load(model, config, use_cuda=self._use_cuda)
         return self._voices[voice_id]
 
     def _voice(self, language: str | None):

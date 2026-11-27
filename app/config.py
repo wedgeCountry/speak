@@ -73,6 +73,7 @@ class Settings:
     chat_max_minutes: int = 10
     host: str = "127.0.0.1"
     port: int = 8000
+    log_level: str = "info"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -103,6 +104,7 @@ class Settings:
             chat_max_minutes=_env_int("CHAT_MAX_MINUTES", "10"),
             host=_env_str("HOST", "127.0.0.1"),
             port=_env_int("PORT", "8000"),
+            log_level=_env_str("LOG_LEVEL", "info"),
         )
 
 

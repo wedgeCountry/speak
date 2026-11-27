@@ -76,17 +76,53 @@ after a terminator (`"He left. she stayed."`) is kept in the same sentence.
 
 ```bash
 sudo apt install libcublas12
+sudo apt install cuda-toolkit
+sudo apt install cuda-cudnn
 pip install -e ".[dev]"
 uvicorn app.main:app --host 127.0.0.1 --port 4321
 ```
 
-Configuration via environment variables: `STT_MODEL`, `STT_DEVICE`,
-`STT_COMPUTE_TYPE`, `STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`,
-`TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `MELOTTS_SPEAKER`,
+### GPU Setup
+
+The server uses GPU acceleration for STT (faster-whisper) and TTS. Ensure you have:
+
+- **NVIDIA GPU** with CUDA support (tested on RTX 3060)
+- **NVIDIA Driver** ≥ 550 (CUDA 12.x or later)
+- **cuDNN** and **libcublas12** installed
+
+For ONNX Runtime GPU support (used by the language detector and VAD):
+
+```bash
+pip install onnxruntime-gpu
+```
+
+Verify CUDA is available:
+
+```bash
+nvidia-smi  # Check GPU and CUDA version
+python -c "import onnxruntime as ort; print(ort.get_available_providers())"
+# Should show: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider']
+```
+
+If you see only `CPUExecutionProvider`, reinstall `onnxruntime-gpu` or check CUDA driver compatibility.
+
+Configuration via environment variables: `STT_MODEL` (default `small`; options: `tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3`),
+`STT_DEVICE`, `STT_COMPUTE_TYPE` (use `float16` for `medium`/`large`, `int8_float16` for smaller models),
+`STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`, `TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `MELOTTS_SPEAKER`,
 `PIPER_REPO`, `PIPER_VOICE_EN`, `PIPER_VOICE_DE`, `SILENCE_MS`,
 `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`, plus `LLM_BASE_URL`,
 `LLM_MODEL`, `LLM_API_KEY`, `CHAT_MAX_MINUTES` for `WS /v1/chat`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
+
+**Model recommendations:**
+
+| Model | VRAM | Speed | Accuracy | Use case |
+|---|---|---|---|---|
+| `tiny` | ~150 MB | Fastest | Lowest | Testing, very low-resource |
+| `base` | ~150 MB | Fast | Low | Real-time on weak hardware |
+| `small` (default) | ~500 MB | Medium | Medium | Balanced speed/accuracy |
+| `medium` | ~1.5 GB | Medium-High | High | **Better en/de accuracy** |
+| `large-v3` | ~3 GB | Slow | Highest | Maximum accuracy, batch processing |
 
 Instead of exporting the variables in the shell, put them in a `.env` file
 at the repo root — copy the template and edit it:

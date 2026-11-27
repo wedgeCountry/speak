@@ -1,6 +1,17 @@
 from .base import TTSEngine, take_complete_sentences
+import torch
 
-__all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES"]
+__all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES", "detect_language"]
+
+
+def detect_language(text: str) -> str:
+    """Detect the prompt language: "en" for English, "de" otherwise
+    (mirrors the .NET side, which only special-cases English)."""
+    try:
+        from langdetect import detect
+        return "en" if detect(text) == "en" else "de"
+    except Exception:
+        return "de"
 
 
 def _build_melotts(settings):
@@ -17,9 +28,14 @@ def _build_melotts(settings):
 def _build_piper(settings):
     from .piper import PiperService
 
+    device = settings.tts_device
+    if device == "auto":
+        import torch
+        device = "cuda" if torch.cuda.is_available() else "cpu"
     return PiperService(
         repo=settings.piper_repo,
         voices={"en": settings.piper_voice_en, "de": settings.piper_voice_de},
+        device=device,
     )
 
 
@@ -60,11 +76,31 @@ class DispatchTTS:
     def sample_rate_for(self, language: str | None = None) -> int:
         return self._service(language).sample_rate
 
+    def _resolve_language(self, language: str | None, text: str) -> str:
+        """Resolve language: explicit > auto-detect > default."""
+        if language in ("en", "de"):
+            return language
+        if language == "auto" or language is None:
+            return detect_language(text)
+        return "de"  # fallback
+
     def synthesize(self, text: str, voice: str | None = None, language: str | None = None):
-        return self._service(language).synthesize(text, voice, language)
+        lang = self._resolve_language(language, text)
+        return self._service(lang).synthesize(text, voice, lang)
 
     def synthesize_stream(self, sentences, voice: str | None = None, language: str | None = None):
-        yield from self._service(language).synthesize_stream(sentences, voice, language)
+        # For streaming, we detect language from the first sentence if not explicit
+        lang = language
+        sentences_iter = iter(sentences)
+        first = None
+        for s in sentences_iter:
+            first = s
+            break
+        if first is None:
+            return
+        if lang not in ("en", "de"):
+            lang = detect_language(first)
+        yield from self._service(lang).synthesize_stream([first] + list(sentences_iter), voice, lang)
 
 
 def create_tts_engine(settings):

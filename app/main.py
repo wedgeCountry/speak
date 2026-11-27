@@ -14,7 +14,7 @@ from .config import Settings, get_settings
 from .lid import SileroLangDetector
 from .llm import create_llm_client
 from .stt import FasterWhisperSTT, STTStreamSession
-from .tts import create_tts_engine, take_complete_sentences
+from .tts import create_tts_engine, take_complete_sentences, detect_language
 from .vad import Endpointing, SileroVAD
 
 Language = Literal["en", "de"]
@@ -32,7 +32,7 @@ def _resolve_stt_language(param: AutoLanguage | None, default: str | None) -> st
 class TTSRequest(BaseModel):
     text: str
     voice: str | None = None
-    language: Language | None = None
+    language: AutoLanguage | None = None
 
 
 def create_app(
