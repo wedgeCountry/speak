@@ -1,7 +1,8 @@
 from .base import TTSEngine, take_complete_sentences
+from .text_processor import preprocess_text_for_tts, preprocess_sentences
 import torch
 
-__all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES", "detect_language"]
+__all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES", "detect_language", "preprocess_text_for_tts", "preprocess_sentences"]
 
 
 def detect_language(text: str) -> str:
@@ -86,6 +87,8 @@ class DispatchTTS:
 
     def synthesize(self, text: str, voice: str | None = None, language: str | None = None):
         lang = self._resolve_language(language, text)
+        # Preprocess text to remove markdown and handle URLs
+        text = preprocess_text_for_tts(text)
         return self._service(lang).synthesize(text, voice, lang)
 
     def synthesize_stream(self, sentences, voice: str | None = None, language: str | None = None):
@@ -100,7 +103,9 @@ class DispatchTTS:
             return
         if lang not in ("en", "de"):
             lang = detect_language(first)
-        yield from self._service(lang).synthesize_stream([first] + list(sentences_iter), voice, lang)
+        # Preprocess sentences to remove markdown and handle URLs
+        processed_sentences = preprocess_sentences([first] + list(sentences_iter))
+        yield from self._service(lang).synthesize_stream(processed_sentences, voice, lang)
 
 
 def create_tts_engine(settings):

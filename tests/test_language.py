@@ -216,7 +216,13 @@ def test_stt_stream_explicit_language_skips_detector():
     assert lid.calls == 0
 
 
-def test_stt_stream_rejects_language_auto_on_tts():
+def test_tts_accepts_language_auto():
+    """TTS endpoint should accept 'auto' language and auto-detect."""
     client = make_client()
-    resp = client.post("/v1/tts", json={"text": "Hallo.", "language": "auto"})
-    assert resp.status_code == 422
+    resp = client.post("/v1/tts", json={"text": "Hello world.", "language": "auto"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "audio/wav"
+    
+    resp = client.post("/v1/tts", json={"text": "Hallo Welt.", "language": "auto"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "audio/wav"
