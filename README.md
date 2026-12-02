@@ -79,7 +79,7 @@ sudo apt install libcublas12
 sudo apt install cuda-toolkit
 sudo apt install cuda-cudnn
 pip install -e ".[dev]"
-uvicorn app.main:app --host 127.0.0.1 --port 4321
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ### GPU Setup
@@ -111,7 +111,7 @@ Configuration via environment variables: `STT_MODEL` (default `small`; options: 
 `STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`, `TTS_ENGINE_DE`, `TTS_DEVICE`, `TTS_VOICE`, `MELOTTS_SPEAKER`,
 `PIPER_REPO`, `PIPER_VOICE_EN`, `PIPER_VOICE_DE`, `SILENCE_MS`,
 `MIN_SPEECH_MS`, `SPEECH_PAD_MS`, `PARTIAL_EVERY_MS`, plus `LLM_BASE_URL`,
-`LLM_MODEL`, `LLM_API_KEY`, `CHAT_MAX_MINUTES` for `WS /v1/chat`.
+`LLM_MODEL`, `LLM_API_KEY`, `CHAT_MAX_MINUTES`, `CHAT_MAX_HISTORY` for `WS /v1/chat`.
 MeloTTS is an optional dependency: `pip install -e ".[melotts]"`.
 
 **Model recommendations:**
@@ -238,7 +238,9 @@ replaces them for subsequent calls. Concretely the request body is
 appends as assistant text to speak. Server-side VAD/turn detection
 (`app/vad.py`) decides when the LLM is invoked. `CHAT_MAX_MINUTES` (default 10)
 caps the length of one `/v1/chat` session; on expiry the server sends
-`session.closed` with reason `max_duration`.
+`session.closed` with reason `max_duration`. The conversation history sent to the
+LLM is capped at `CHAT_MAX_HISTORY` messages (default 50; oldest messages are
+dropped first, `0` disables the cap).
 
 ## Test
 

@@ -22,7 +22,7 @@ class SileroLangDetector:
         self._top_n = top_n
         self._session = ort.InferenceSession(
             hf_hub_download(LID_REPO, "lang_classifier_95.onnx"),
-            providers=["CPUExecutionProvider"],
+            providers=ort.get_available_providers(),
         )
         self._input_name = self._session.get_inputs()[0].name
         with open(hf_hub_download(LID_REPO, "lang_dict_95.json"), encoding="utf-8") as f:

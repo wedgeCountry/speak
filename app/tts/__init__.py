@@ -1,6 +1,5 @@
 from .base import TTSEngine, take_complete_sentences
 from .text_processor import preprocess_text_for_tts, preprocess_sentences
-import torch
 
 __all__ = ["TTSEngine", "take_complete_sentences", "create_tts_engine", "TTS_ENGINES", "detect_language", "preprocess_text_for_tts", "preprocess_sentences"]
 
