@@ -233,6 +233,7 @@ def preprocess_text_for_tts(text: str) -> str:
     # Clean up multiple spaces and normalize whitespace
     text = re.sub(r' +', ' ', text)
     text = re.sub(r'\n\s*\n', '\n', text)
+    text = re.sub(r'\n', '\n\n', text)
     text = text.strip()
     
     return text
