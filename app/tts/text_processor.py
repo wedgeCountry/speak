@@ -178,8 +178,8 @@ def strip_markdown_tables(text: str) -> str:
     processed_lines = []
     
     for line in lines:
-        # Check if line is a table row (contains |)
-        if '|' in line:
+        # Check if line is a table row (starts with |, so prose with a pipe is kept)
+        if line.lstrip().startswith("|"):
             # Skip separator lines like |---|---|
             if re.match(r'^[\s|:-]+$', line):
                 continue

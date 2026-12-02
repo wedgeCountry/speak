@@ -1,6 +1,7 @@
+import asyncio
 import base64
 import json
-import time
+import wave
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -79,7 +80,10 @@ def create_app(
     @app.post("/v1/stt")
     async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None):
         data = await file.read()
-        x, sr = decode_wav(data)
+        try:
+            x, sr = decode_wav(data)
+        except (ValueError, wave.Error, EOFError) as e:
+            raise HTTPException(status_code=400, detail=f"invalid WAV file: {e}") from e
         x = resample_linear(x, sr, settings.sample_rate)
         lang = _resolve_stt_language(language, settings.stt_language)
         if lang is None:
@@ -171,14 +175,22 @@ def create_app(
     async def chat(ws: WebSocket):
         await ws.accept()
         session: ChatSession | None = None
-        started_at = time.monotonic()
+
+        async def _max_duration_guard() -> None:
+            if settings.chat_max_minutes > 0:
+                await asyncio.sleep(settings.chat_max_minutes * 60)
+
+        guard = asyncio.create_task(_max_duration_guard())
+        receive = asyncio.create_task(ws.receive())
         try:
             while True:
-                if settings.chat_max_minutes > 0 and time.monotonic() - started_at > settings.chat_max_minutes * 60:
+                done, _ = await asyncio.wait({receive, guard}, return_when=asyncio.FIRST_COMPLETED)
+                if guard in done:
                     if session is not None:
                         await ws.send_json({"type": "session.closed", "reason": "max_duration"})
                     break
-                msg = await ws.receive()
+                msg = receive.result()
+                receive = asyncio.create_task(ws.receive())
                 if msg.get("text") is None:
                     continue
                 try:
@@ -205,6 +217,7 @@ def create_app(
                         language=_resolve_stt_language(None, settings.stt_language),
                         partial_every_ms=settings.partial_every_ms,
                         detector=app.state.lid_factory(),
+                        max_history=settings.chat_max_history,
                     )
                     await ws.send_json(await session.start(ctrl.get("instructions", ""), ctrl.get("input") or []))
                 elif session is None:
@@ -233,6 +246,9 @@ def create_app(
                     break
         except WebSocketDisconnect:
             pass
+        finally:
+            guard.cancel()
+            receive.cancel()
 
     return app
 

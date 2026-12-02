@@ -71,6 +71,7 @@ class Settings:
     llm_model: str = "llama3.2"
     llm_api_key: str | None = None
     chat_max_minutes: int = 10
+    chat_max_history: int = 50
     host: str = "127.0.0.1"
     port: int = 8000
     log_level: str = "info"
@@ -102,6 +103,7 @@ class Settings:
             llm_model=_env_str("LLM_MODEL", "llama3.2"),
             llm_api_key=_env_opt("LLM_API_KEY"),
             chat_max_minutes=_env_int("CHAT_MAX_MINUTES", "10"),
+            chat_max_history=_env_int("CHAT_MAX_HISTORY", "50"),
             host=_env_str("HOST", "127.0.0.1"),
             port=_env_int("PORT", "8000"),
             log_level=_env_str("LOG_LEVEL", "info"),
