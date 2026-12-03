@@ -8,8 +8,7 @@ machine. English and German.
 
 - **Transcribe speech** — `POST /v1/stt` (WAV file) and `WS /v1/stt/stream` (live PCM)
 - **Synthesize speech** — `POST /v1/tts` (WAV out) and `WS /v1/tts/stream` (live PCM)
-- **Voice conversations** — `WS /v1/chat`, a combined WebSocket used by
-  [full-duplex-code](https://github.com/wedgeCountry/full_duplex_code) (`--voice-provider answer`)
+- **Voice conversations** — `WS /v1/chat`, a combined WebSocket with a wired llm
 
 ## Setup
 
