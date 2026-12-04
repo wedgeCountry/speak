@@ -13,16 +13,16 @@ machine. English and German.
 ## Setup
 
 Requires Python ≥ 3.11. For GPU acceleration you also need an NVIDIA GPU with
-CUDA 12.x (details in [AGENTS.md](AGENTS.md)).
+CUDA 12.x (details in [docs/AGENTS.md](docs/AGENTS.md)).
 
 ```bash
 pip install -e ".[dev]"
-cp .env.example .env   # optional; see AGENTS.md for all configuration variables
+cp .env.example .env   # optional; see docs/AGENTS.md for all configuration variables
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Models are downloaded from Hugging Face on first start (a token is
-recommended, see [AGENTS.md](AGENTS.md)).
+recommended, see [docs/AGENTS.md](docs/AGENTS.md)).
 
 ## Test
 
@@ -35,6 +35,6 @@ Python 3.11–3.13).
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — endpoint reference, configuration, GPU/HF setup,
-  architecture notes, agent/dev setup
-- [REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) — `WS /v1/chat` wire protocol
+- [docs/AGENTS.md](docs/AGENTS.md) — endpoint reference, configuration, GPU/HF
+  setup, architecture notes, agent/dev setup
+- [docs/REQUIREMENTS-fdc.md](docs/REQUIREMENTS-fdc.md) — `WS /v1/chat` wire protocol

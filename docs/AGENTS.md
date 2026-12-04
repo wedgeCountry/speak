@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Everything about this repository beyond the minimal [README.md](README.md):
+Everything about this repository beyond the minimal [README.md](../README.md):
 endpoint reference, configuration, setup, architecture, and dev/agent setup.
 
 ## Endpoints
@@ -154,7 +154,7 @@ conversation that chains VAD/STT, a server-side LLM, and TTS. All frames are
 JSON text frames; audio is 24 kHz PCM16 mono, base64-encoded in `audio`/`delta`
 fields (resampled internally: 24 kHz -> 16 kHz for faster-whisper, TTS engine
 rate -> 24 kHz out). The full wire-protocol tables are in
-[REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md).
+[REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) (same `docs/` folder).
 
 The LLM stage sits between STT and TTS. Every LLM call (chat-completions
 compatible) carries the current instructions as the **system message**:
@@ -169,7 +169,7 @@ the LLM is capped at `CHAT_MAX_HISTORY` messages (oldest dropped first).
 ## Architecture
 
 - Package code lives in `app/`; tests in `tests/` with fakes in the root
-  `conftest.py` (`make_client`, `FakeSTT`, `FakeTTS`, `FakeVAD`, ...).
+  `tests/conftest.py` (`make_client`, `FakeSTT`, `FakeTTS`, `FakeVAD`, ...).
 - Engines are pluggable: `create_app(stt_engine=..., tts_engine=..., vad_factory=...)`
   accepts any object implementing the protocols in `app/stt.py` /
   `app/tts/base.py` / `app/vad.py`.
@@ -200,6 +200,6 @@ not needed for the unit tests.
 
 ## Docs
 
-- [README.md](README.md) — minimal front matter: what this is, quick setup
+- [../README.md](../README.md) — minimal front matter: what this is, quick setup
 - [REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) — `WS /v1/chat` wire protocol
-- [QUICK_REFERENCE.md](QUICK_REFERENCE.md), [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md)
+- [QUICK_REFERENCE.md](QUICK_REFERENCE.md), [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md) — same `docs/` folder
