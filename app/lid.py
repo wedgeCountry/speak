@@ -37,6 +37,8 @@ class SileroLangDetector:
             code = self._lang_dict[str(int(i))].split(",")[0].strip()
             if code in self.allowed:
                 return code, float(probs[i])
-        i = int(order[0])
-        code = self._lang_dict[str(i)].split(",")[0].strip()
-        return code, float(probs[i])
+        for i in order:
+            code = self._lang_dict[str(int(i))].split(",")[0].strip()
+            if code in self.allowed:
+                return code, float(probs[i])
+        return self.allowed[0], 0.0
