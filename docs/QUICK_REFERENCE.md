@@ -161,6 +161,6 @@ from app.tts.text_processor import PAUSE
 ## More Info
 
 - Full documentation: `app/tts/TEXT_PROCESSING.md`
-- Implementation details: `MARKDOWN_TTS_IMPLEMENTATION.md`
+- Implementation details: `MARKDOWN_TTS_IMPLEMENTATION.md` (same `docs/` folder)
 - Code: `app/tts/text_processor.py`
 - Tests: `tests/test_text_processor.py`, `tests/test_markdown_integration.py`
