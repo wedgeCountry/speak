@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
@@ -226,3 +227,64 @@ def test_tts_accepts_language_auto():
     resp = client.post("/v1/tts", json={"text": "Hallo Welt.", "language": "auto"})
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "audio/wav"
+
+
+def test_whisper_detect_language_picks_best_supported():
+    from app.stt import FasterWhisperSTT
+
+    class StubModel:
+        def detect_language(self, audio):
+            return "da", 0.90, [("da", 0.90), ("nl", 0.05), ("en", 0.03), ("de", 0.02)]
+
+    stt = object.__new__(FasterWhisperSTT)
+    stt._model = StubModel()
+    assert stt.detect_language(np.zeros(SR, dtype=np.float32)) == ("en", 0.03)
+
+
+def test_whisper_detect_language_fallback_is_first_supported():
+    from app.stt import FasterWhisperSTT
+
+    class StubModel:
+        def detect_language(self, audio):
+            return "da", 0.95, [("da", 0.95), ("nl", 0.05)]
+
+    stt = object.__new__(FasterWhisperSTT)
+    stt._model = StubModel()
+    assert stt.detect_language(np.zeros(SR, dtype=np.float32)) == ("en", 0.0)
+
+
+def _make_lid(logits, lang_dict, top_n=10, allowed=("en", "de")):
+    from app.lid import SileroLangDetector
+
+    det = object.__new__(SileroLangDetector)
+    det.allowed = allowed
+    det._top_n = top_n
+    det._lang_dict = lang_dict
+    det._input_name = "input"
+
+    class StubSession:
+        def run(self, _outputs, _feed):
+            return [np.asarray(logits, dtype=np.float32)[None, :]]
+
+    det._session = StubSession()
+    return det
+
+
+def test_silero_lid_picks_best_allowed_language():
+    lang_dict = {"0": "da, Danish", "1": "nl, Dutch", "2": "de, German", "3": "en, English"}
+    det = _make_lid([5.0, 4.0, 3.0, 2.0], lang_dict)
+    lang, _ = det.detect(np.zeros(SR, dtype=np.float32))
+    assert lang == "de"
+
+
+def test_silero_lid_fallback_scans_beyond_top_n():
+    lang_dict = {"0": "da, Danish", "1": "nl, Dutch", "2": "en, English"}
+    det = _make_lid([5.0, 4.0, 1.0], lang_dict, top_n=1)
+    lang, _ = det.detect(np.zeros(SR, dtype=np.float32))
+    assert lang == "en"
+
+
+def test_silero_lid_ultimate_fallback_is_first_allowed():
+    lang_dict = {"0": "da, Danish", "1": "nl, Dutch"}
+    det = _make_lid([5.0, 4.0], lang_dict, allowed=("en", "de"))
+    assert det.detect(np.zeros(SR, dtype=np.float32)) == ("en", 0.0)
