@@ -44,11 +44,11 @@ class FasterWhisperSTT:
         return " ".join(s.text.strip() for s in segments if s.text.strip()).strip()
 
     def detect_language(self, audio: np.ndarray) -> tuple[str, float]:
-        language, probability, all_probs = self._model.detect_language(audio)
+        _language, _probability, all_probs = self._model.detect_language(audio)
         allowed = [p for p in all_probs if p[0] in SUPPORTED_LANGUAGES]
         if allowed:
             return max(allowed, key=lambda p: p[1])
-        return language or SUPPORTED_LANGUAGES[0], probability
+        return SUPPORTED_LANGUAGES[0], 0.0
 
 
 class STTStreamSession:
