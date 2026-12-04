@@ -25,7 +25,7 @@ jobs:
           # CPU-only wheel; app/tts/__init__.py imports torch at module load on main
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Run unit tests
-        # test_regression_samples.py and test_roundtrip.py need GPU models
-        # (faster-whisper, silero-vad, HF downloads) and run only on the full
-        # runtime machine.
-        run: python -m pytest tests/ -q --ignore=tests/test_regression_samples.py --ignore=tests/test_roundtrip.py
+        # test_regression_samples.py, test_roundtrip.py and test_stt_pauses.py
+        # need GPU models (faster-whisper, silero-vad, HF downloads) and run
+        # only on the full runtime machine.
+        run: python -m pytest tests/ -q --ignore=tests/test_regression_samples.py --ignore=tests/test_roundtrip.py --ignore=tests/test_stt_pauses.py
