@@ -52,6 +52,7 @@ class Settings:
     stt_device: str = "auto"
     stt_compute_type: str = "int8_float16"
     stt_language: str | None = None
+    stt_min_detect_prob: float = 0.1
     tts_engine: str = "piper"
     tts_engine_en: str | None = None
     tts_engine_de: str | None = "piper"
@@ -84,6 +85,7 @@ class Settings:
             stt_device=_env_str("STT_DEVICE", "auto"),
             stt_compute_type=_env_str("STT_COMPUTE_TYPE", "int8_float16"),
             stt_language=_env_opt("STT_LANGUAGE"),
+            stt_min_detect_prob=_env_float("STT_MIN_DETECT_PROB", "0.1"),
             tts_engine=_env_str("TTS_ENGINE", "piper"),
             tts_engine_en=_env_opt("TTS_ENGINE_EN"),
             tts_engine_de=_env_str("TTS_ENGINE_DE", "piper") or None,
