@@ -195,6 +195,45 @@ def test_stt_stream_auto_detects_language_on_first_segment():
     assert set(stt.languages) == {"de"}
 
 
+def test_stt_stream_defers_language_lock_on_uncertain_detection():
+    class UncertainLID:
+        def __init__(self):
+            self.calls = 0
+            self.sizes = []
+
+        def detect(self, audio):
+            self.calls += 1
+            self.sizes.append(audio.size)
+            if audio.size >= SR:
+                return "de", 0.9
+            return "en", 0.01
+
+    # FakeVAD.reset() restarts the pattern after each finalized segment,
+    # so repeating the pattern yields several short segments in a row.
+    pattern = ([True] * 10 + [False] * 30) * 4
+    lid = UncertainLID()
+    client = make_client(vad_pattern=pattern, lid=lid)
+    with client.websocket_connect("/v1/stt/stream?language=auto") as ws:
+        chunk = make_wav_pcm(FRAME / SR)
+        for _ in pattern:
+            ws.send_bytes(chunk)
+        ws.send_text('{"type": "end"}')
+        events = []
+        while True:
+            ev = ws.receive_json()
+            events.append(ev)
+            if ev["type"] == "done":
+                break
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) >= 2
+    assert finals[0]["language"] is None
+    locked = [e for e in finals if e["language"] == "de"]
+    assert locked, "expected the language to lock once enough audio accumulated"
+    assert locked[0]["language_probability"] == 0.9
+    assert lid.calls >= 2
+    assert lid.sizes == sorted(lid.sizes) and lid.sizes[-1] >= SR
+
+
 def test_stt_stream_explicit_language_skips_detector():
     pattern = [True] * 10 + [False] * 30
     lid = FakeLID()

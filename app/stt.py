@@ -59,6 +59,7 @@ class STTStreamSession:
         language: str | None = None,
         partial_every_ms: int = 2000,
         detector=None,
+        min_detect_prob: float = 0.1,
     ):
         self.engine = engine
         self.endpointing = endpointing
@@ -66,15 +67,21 @@ class STTStreamSession:
         self.language_probability: float | None = None
         self.detector = detector
         self.partial_every = int(round(endpointing.sr * partial_every_ms / 1000))
+        self.min_detect_prob = min_detect_prob
+        self._detect_audio = np.zeros(0, dtype=np.float32)
         self._since_partial = 0
         self._just_detected = False
 
-    def _resolve_language(self, seg: np.ndarray) -> str:
+    def _resolve_language(self, seg: np.ndarray) -> str | None:
         if self.language is None:
+            self._detect_audio = np.concatenate([self._detect_audio, seg])
             if self.detector is not None:
-                self.language, self.language_probability = self.detector.detect(seg)
+                language, probability = self.detector.detect(self._detect_audio)
             else:
-                self.language, self.language_probability = self.engine.detect_language(seg)
+                language, probability = self.engine.detect_language(self._detect_audio)
+            if probability < self.min_detect_prob:
+                return None
+            self.language, self.language_probability = language, probability
             self._just_detected = True
         return self.language
 
