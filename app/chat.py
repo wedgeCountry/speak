@@ -42,6 +42,7 @@ class ChatSession:
         language: str | None = None,
         partial_every_ms: int = 2000,
         detector=None,
+        min_detect_prob: float = 0.1,
         session_id: str | None = None,
         max_history: int = 50,
     ):
@@ -59,6 +60,7 @@ class ChatSession:
             language=language,
             partial_every_ms=partial_every_ms,
             detector=detector,
+            min_detect_prob=min_detect_prob,
         )
 
     def _append_history(self, role: str, content: str) -> None:

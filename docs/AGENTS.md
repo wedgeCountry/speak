@@ -84,7 +84,7 @@ environment take precedence over the `.env` file.
 `SAMPLE_RATE`, `STT_MODEL` (default `small`; options: `tiny`, `base`, `small`,
 `medium`, `large-v2`, `large-v3`), `STT_DEVICE`, `STT_COMPUTE_TYPE` (use
 `float16` for `medium`/`large`, `int8_float16` for smaller models),
-`STT_LANGUAGE`, `TTS_ENGINE`, `TTS_ENGINE_EN`, `TTS_ENGINE_DE`, `TTS_DEVICE`,
+`STT_LANGUAGE`, `STT_MIN_DETECT_PROB`, `TTS_ENGINE`, `TTS_ENGINE_EN`, `TTS_ENGINE_DE`, `TTS_DEVICE`,
 `TTS_VOICE`, `MELOTTS_SPEAKER`, `PIPER_REPO`, `PIPER_VOICE_EN`,
 `PIPER_VOICE_DE`, `SILENCE_MS`, `MIN_SPEECH_MS`, `SPEECH_PAD_MS`,
 `VAD_FILTER_MIN_SILENCE_MS`, `PARTIAL_EVERY_MS`, `VAD_THRESHOLD`, `HOST`,
