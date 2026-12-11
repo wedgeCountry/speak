@@ -195,6 +195,96 @@ def test_stt_stream_auto_detects_language_on_first_segment():
     assert set(stt.languages) == {"de"}
 
 
+def test_stt_stream_defers_language_lock_on_uncertain_detection():
+    class UncertainLID:
+        def __init__(self):
+            self.calls = 0
+
+        def detect(self, audio):
+            self.calls += 1
+            if self.calls == 1:
+                return "en", 0.01
+            return "de", 0.9
+
+    # FakeVAD.reset() restarts the pattern after each finalized segment,
+    # so repeating the pattern yields several short segments in a row.
+    pattern = ([True] * 10 + [False] * 30) * 3
+    lid = UncertainLID()
+    client = make_client(vad_pattern=pattern, lid=lid)
+    with client.websocket_connect("/v1/stt/stream?language=auto") as ws:
+        chunk = make_wav_pcm(FRAME / SR)
+        for _ in pattern:
+            ws.send_bytes(chunk)
+        ws.send_text('{"type": "end"}')
+        events = []
+        while True:
+            ev = ws.receive_json()
+            events.append(ev)
+            if ev["type"] == "done":
+                break
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) >= 2
+    assert finals[0]["language"] is None
+    locked = [e for e in finals if e["language"] == "de"]
+    assert locked, "expected the language to lock once detection became confident"
+    assert locked[0]["language_probability"] == 0.9
+    assert lid.calls == len(finals)
+
+
+def test_stt_stream_allows_language_swap_on_confident_segment():
+    class SwitchingLID:
+        def __init__(self):
+            self.calls = 0
+
+        def detect(self, audio):
+            self.calls += 1
+            if self.calls == 1:
+                return "en", 0.9
+            return "de", 0.9
+
+    pattern = ([True] * 10 + [False] * 30) * 2
+    lid = SwitchingLID()
+    client = make_client(vad_pattern=pattern, lid=lid)
+    with client.websocket_connect("/v1/stt/stream?language=auto") as ws:
+        chunk = make_wav_pcm(FRAME / SR)
+        for _ in pattern:
+            ws.send_bytes(chunk)
+        ws.send_text('{"type": "end"}')
+        events = []
+        while True:
+            ev = ws.receive_json()
+            events.append(ev)
+            if ev["type"] == "done":
+                break
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) >= 2
+    assert finals[0]["language"] == "en"
+    switched = next(e for e in finals if e["language"] == "de")
+    assert switched["language_probability"] == 0.9
+    assert all(e["language"] == "de" for e in finals[finals.index(switched):])
+
+
+def test_stt_stream_min_detect_prob_comes_from_settings():
+    pattern = [True] * 10 + [False] * 30
+    lid = FakeLID(language="de", probability=0.9)
+    client = make_client(vad_pattern=pattern, lid=lid, settings=Settings(stt_min_detect_prob=0.95))
+    with client.websocket_connect("/v1/stt/stream?language=auto") as ws:
+        chunk = make_wav_pcm(FRAME / SR)
+        for _ in pattern:
+            ws.send_bytes(chunk)
+        ws.send_text('{"type": "end"}')
+        events = []
+        while True:
+            ev = ws.receive_json()
+            events.append(ev)
+            if ev["type"] == "done":
+                break
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) == 1
+    assert finals[0]["language"] is None
+    assert lid.calls >= 1
+
+
 def test_stt_stream_explicit_language_skips_detector():
     pattern = [True] * 10 + [False] * 30
     lid = FakeLID()

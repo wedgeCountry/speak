@@ -109,6 +109,7 @@ def create_app(
             language=_resolve_stt_language(language, settings.stt_language),
             partial_every_ms=settings.partial_every_ms,
             detector=app.state.lid_factory(),
+            min_detect_prob=settings.stt_min_detect_prob,
         )
         try:
             while True:
@@ -217,6 +218,7 @@ def create_app(
                         language=_resolve_stt_language(None, settings.stt_language),
                         partial_every_ms=settings.partial_every_ms,
                         detector=app.state.lid_factory(),
+                        min_detect_prob=settings.stt_min_detect_prob,
                         max_history=settings.chat_max_history,
                     )
                     await ws.send_json(await session.start(ctrl.get("instructions", ""), ctrl.get("input") or []))
