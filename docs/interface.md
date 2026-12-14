@@ -12,8 +12,10 @@ Contract of the HTTP + WebSocket API exposed by `app/main.py`. Versioned under
 - `SPEAK_API_KEY` unset: only loopback peers are accepted (HTTP 403 otherwise),
   and the server refuses to start on a non-loopback `HOST`.
 - `GET /health` is the only unauthenticated route (liveness, no state).
-- `GET /ready` (auth required) reports readiness: 200 once STT/TTS/LLM are
-  loaded, 503 before that.
+- `GET /ready` (auth required) reports per-component readiness:
+  `{"status": "ready", "stt": true, "tts": true, "chat": true}` once the
+  models are loaded (`chat` = LLM client available for `/v1/chat`); 503 with
+  `{"status": "loading", ...}` while STT/TTS are still loading.
 
 ## HTTP endpoints
 

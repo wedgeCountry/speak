@@ -90,10 +90,19 @@ def create_app(
 
     @app.get("/ready", dependencies=[auth])
     async def ready():
-        """Readiness: STT/TTS models loaded and ready to serve (LLM optional)."""
-        if app.state.stt is None or app.state.tts is None:
-            raise HTTPException(status_code=503, detail="models not loaded yet")
-        return {"status": "ready"}
+        """Per-component readiness: which subsystems are ready to serve.
+
+        stt/tts = models loaded, chat = LLM client configured. 503 while the
+        core models are still loading, with the per-component state in detail.
+        """
+        state = {
+            "stt": app.state.stt is not None,
+            "tts": app.state.tts is not None,
+            "chat": app.state.llm is not None,
+        }
+        if not (state["stt"] and state["tts"]):
+            raise HTTPException(status_code=503, detail={"status": "loading", **state})
+        return {"status": "ready", **state}
 
     @app.get("/v1/metrics", dependencies=[auth])
     async def metrics():

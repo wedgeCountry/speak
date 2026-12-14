@@ -37,7 +37,10 @@ def test_v1_http_requires_key_when_set():
     assert client.get("/ready").status_code == 401
     assert client.get("/v1/metrics").status_code == 401
     client.headers.update(AUTH)
-    assert client.get("/ready").status_code == 200
+    ready = client.get("/ready")
+    assert ready.status_code == 200
+    # fake engines are injected, llm is not -> stt/tts ready, chat not
+    assert ready.json() == {"status": "ready", "stt": True, "tts": True, "chat": False}
     assert client.post("/v1/tts", json={"text": "hi"}).status_code == 200
 
 
@@ -93,9 +96,10 @@ def test_ws_frame_too_large_sends_error_event():
 
 
 def test_ws_max_duration_sends_error_event():
-    client = make_authed_client(settings=Settings(api_key=KEY, ws_max_seconds=1))
+    # sub-second limit keeps the test fast (no real waiting)
+    client = make_authed_client(settings=Settings(api_key=KEY, ws_max_seconds=0.05))
     with client.websocket_connect("/v1/stt/stream") as ws:
-        time.sleep(1.1)
+        time.sleep(0.1)
         ws.send_bytes(make_wav_pcm(FRAME / SR))
         ev = ws.receive_json()
     assert ev["type"] == "error"
@@ -120,3 +124,15 @@ def test_ws_guard_unit():
     assert g.check_frame({"text": "xxxxx"}) is None
     assert g.check_frame({"text": "x" * 10}) == "session too large"
     assert not g.expired
+
+
+def test_ws_guard_expiry_with_fake_clock():
+    now = [1000.0]
+    g = WsGuard(max_seconds=30, max_frame_bytes=10, max_bytes=100, clock=lambda: now[0])
+    assert not g.expired
+    now[0] += 31
+    assert g.expired
+    # 0 = no deadline
+    g2 = WsGuard(max_seconds=0, max_frame_bytes=10, max_bytes=100, clock=lambda: now[0])
+    now[0] += 10_000
+    assert not g2.expired

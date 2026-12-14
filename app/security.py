@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import time
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import HTTPException, Request, WebSocket
@@ -66,10 +67,17 @@ class WsGuard:
     max frame size and max total bytes. check_frame() returns a violation
     reason (or None); expired becomes True past the deadline."""
 
-    def __init__(self, max_seconds: int, max_frame_bytes: int, max_bytes: int):
+    def __init__(
+        self,
+        max_seconds: float,
+        max_frame_bytes: int,
+        max_bytes: int,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.max_frame_bytes = max_frame_bytes
         self.max_bytes = max_bytes
-        self._deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
+        self._clock = clock
+        self._deadline = clock() + max_seconds if max_seconds > 0 else None
         self.received = 0
 
     def check_frame(self, msg: dict[str, Any]) -> str | None:
@@ -86,4 +94,4 @@ class WsGuard:
 
     @property
     def expired(self) -> bool:
-        return self._deadline is not None and time.monotonic() > self._deadline
+        return self._deadline is not None and self._clock() > self._deadline
