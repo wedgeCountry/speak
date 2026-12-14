@@ -1,0 +1,49 @@
+# Voice companion interface (`/v1`)
+
+Contract of the HTTP + WebSocket API exposed by `app/main.py`. Versioned under
+`/v1`; breaking changes require a version bump.
+
+## Authentication
+
+- `SPEAK_API_KEY` set: every `/v1/*` route **and** WebSocket endpoint requires
+  `Authorization: Bearer <SPEAK_API_KEY>` (constant-time compare). Missing or
+  wrong key -> HTTP 401; WebSocket handshake is closed with code 4401 (surfaced
+  by the server as a 403 handshake response).
+- `SPEAK_API_KEY` unset: only loopback peers are accepted (HTTP 403 otherwise),
+  and the server refuses to start on a non-loopback `HOST`.
+- `GET /health` is the only unauthenticated route (liveness, no state).
+- `GET /ready` (auth required) reports readiness: 200 once STT/TTS/LLM are
+  loaded, 503 before that.
+
+## HTTP endpoints
+
+- `GET /health` -> `{"status": "ok"}` (liveness)
+- `GET /ready` -> `{"status": "ready"}` (readiness, auth)
+- `GET /v1/metrics` -> JSON counter snapshot (auth)
+- `POST /v1/stt` -> multipart `file` (WAV), optional `?language=en|de|auto`;
+  max `MAX_UPLOAD_BYTES` (413 beyond); `{"text", "language", ...}`
+- `POST /v1/tts` -> JSON `{text, voice?, language?}` -> WAV bytes
+
+## WebSocket endpoints
+
+All under `/v1`, all auth-checked before accept, all limited per session by
+`WS_MAX_SECONDS` (duration), `WS_MAX_FRAME_BYTES` (single frame) and a total
+byte cap. Violations are reported as an explicit `{"type": "error", ...}`
+event before the socket closes - never a silent drop.
+
+- `/v1/stt/stream`: binary frames = PCM16, 16 kHz, mono, little-endian.
+  Text frame `{"type": "end"}` finishes. Server -> client JSON events:
+  `partial`, `final`, `done`, `error`, each with `text`/`language` as
+  applicable.
+- `/v1/tts/stream`: text frames `{"type": "text", "text", "voice"?}` and
+  `{"type": "end"}`; server sends a `start` event then binary PCM16 chunks,
+  then `done`/`error`.
+- `/v1/chat`: session protocol (`session.start`, `session.input_audio.append`
+  with base64 PCM, ..., `session.close`); every failure is an
+  `{"type": "error", "error": {"message"}}` event.
+
+## Observability
+
+Every WebSocket session gets a short correlation id (`session=<id>` in the
+`speak` logger) and is counted in the metrics snapshot (`stt_stream_sessions`,
+`stt_stream_ended`, `ws_unauthorized`, ...), exposed at `GET /v1/metrics`.

@@ -76,6 +76,10 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8000
     log_level: str = "info"
+    api_key: str | None = None
+    max_upload_bytes: int = 25 * 1024 * 1024
+    ws_max_seconds: int = 300
+    ws_max_frame_bytes: int = 1024 * 1024
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -109,6 +113,10 @@ class Settings:
             host=_env_str("HOST", "127.0.0.1"),
             port=_env_int("PORT", "8000"),
             log_level=_env_str("LOG_LEVEL", "info"),
+            api_key=_env_opt("SPEAK_API_KEY"),
+            max_upload_bytes=_env_int("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)),
+            ws_max_seconds=_env_int("WS_MAX_SECONDS", "300"),
+            ws_max_frame_bytes=_env_int("WS_MAX_FRAME_BYTES", str(1024 * 1024)),
         )
 
 

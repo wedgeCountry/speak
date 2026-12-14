@@ -1,11 +1,12 @@
 import asyncio
 import base64
 import json
+import logging
 import wave
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -14,9 +15,13 @@ from .chat import ChatSession
 from .config import Settings, get_settings
 from .lid import SileroLangDetector
 from .llm import create_llm_client
+from .metrics import Metrics, new_session_id
+from .security import LOOPBACK_HOSTS, WsGuard, http_auth_dependency, ws_auth_or_close
 from .stt import FasterWhisperSTT, STTStreamSession
 from .tts import create_tts_engine, take_complete_sentences, detect_language
 from .vad import Endpointing, SileroVAD
+
+logger = logging.getLogger("speak")
 
 Language = Literal["en", "de"]
 AutoLanguage = Literal["en", "de", "auto"]
@@ -45,6 +50,8 @@ def create_app(
     llm_client=None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    if not settings.api_key and settings.host not in LOOPBACK_HOSTS:
+        raise RuntimeError("refusing to bind a non-loopback host without SPEAK_API_KEY")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -65,6 +72,7 @@ def create_app(
 
     app = FastAPI(title="voice-companion", lifespan=lifespan)
     app.state.settings = settings
+    app.state.metrics = Metrics()
     app.state.stt = stt_engine
     app.state.tts = tts_engine
     app.state.llm = llm_client
@@ -73,13 +81,29 @@ def create_app(
     )
     app.state.lid_factory = lid_factory or (lambda: SileroLangDetector(sample_rate=settings.sample_rate))
 
+    # liveness only, deliberately unauthenticated and dependency-free
     @app.get("/health")
     async def health():
         return {"status": "ok"}
 
-    @app.post("/v1/stt")
+    auth = Depends(http_auth_dependency(settings.api_key))
+
+    @app.get("/ready", dependencies=[auth])
+    async def ready():
+        """Readiness: STT/TTS models loaded and ready to serve (LLM optional)."""
+        if app.state.stt is None or app.state.tts is None:
+            raise HTTPException(status_code=503, detail="models not loaded yet")
+        return {"status": "ready"}
+
+    @app.get("/v1/metrics", dependencies=[auth])
+    async def metrics():
+        return app.state.metrics.snapshot()
+
+    @app.post("/v1/stt", dependencies=[auth])
     async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None):
-        data = await file.read()
+        data = await file.read(settings.max_upload_bytes + 1)
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(status_code=413, detail="upload too large")
         try:
             x, sr = decode_wav(data)
         except (ValueError, wave.Error, EOFError) as e:
@@ -95,7 +119,18 @@ def create_app(
 
     @app.websocket("/v1/stt/stream")
     async def stt_stream(ws: WebSocket, language: AutoLanguage | None = None):
+        if not await ws_auth_or_close(ws, settings.api_key):
+            app.state.metrics.incr("ws_unauthorized")
+            return
         await ws.accept()
+        sid = new_session_id()
+        app.state.metrics.incr("stt_stream_sessions")
+        logger.info("stt.stream start session=%s", sid)
+        guard = WsGuard(
+            max_seconds=settings.ws_max_seconds,
+            max_frame_bytes=settings.ws_max_frame_bytes,
+            max_bytes=settings.sample_rate * 2 * max(1, settings.ws_max_seconds),
+        )
         endpointing = Endpointing(
             app.state.vad_factory(),
             sample_rate=settings.sample_rate,
@@ -114,6 +149,13 @@ def create_app(
         try:
             while True:
                 msg = await ws.receive()
+                if guard.expired:
+                    await ws.send_json({"type": "error", "message": "session too long"})
+                    break
+                violation = guard.check_frame(msg)
+                if violation:
+                    await ws.send_json({"type": "error", "message": violation})
+                    break
                 if msg.get("bytes") is not None:
                     for event in session.feed(msg["bytes"]):
                         await ws.send_json(event)
@@ -125,8 +167,11 @@ def create_app(
                         break
         except WebSocketDisconnect:
             pass
+        finally:
+            app.state.metrics.incr("stt_stream_ended")
+            logger.info("stt.stream end session=%s received_bytes=%d", sid, guard.received)
 
-    @app.post("/v1/tts")
+    @app.post("/v1/tts", dependencies=[auth])
     async def tts(req: TTSRequest):
         try:
             audio = app.state.tts.synthesize(req.text, req.voice or settings.tts_voice, language=req.language)
@@ -147,7 +192,18 @@ def create_app(
 
     @app.websocket("/v1/tts/stream")
     async def tts_stream(ws: WebSocket, language: Language | None = None):
+        if not await ws_auth_or_close(ws, settings.api_key):
+            app.state.metrics.incr("ws_unauthorized")
+            return
         await ws.accept()
+        sid = new_session_id()
+        app.state.metrics.incr("tts_stream_sessions")
+        logger.info("tts.stream start session=%s", sid)
+        guard = WsGuard(
+            max_seconds=settings.ws_max_seconds,
+            max_frame_bytes=settings.ws_max_frame_bytes,
+            max_bytes=1024 * 1024 * 16,
+        )
         await ws.send_json(
             {"type": "start", "sample_rate": app.state.tts.sample_rate_for(language), "format": "pcm16", "channels": 1}
         )
@@ -155,6 +211,13 @@ def create_app(
         try:
             while True:
                 msg = await ws.receive()
+                if guard.expired:
+                    await ws.send_json({"type": "error", "message": "session too long"})
+                    break
+                violation = guard.check_frame(msg)
+                if violation:
+                    await ws.send_json({"type": "error", "message": violation})
+                    break
                 if msg.get("text") is None:
                     continue
                 ctrl = json.loads(msg["text"])
@@ -171,10 +234,24 @@ def create_app(
                     break
         except WebSocketDisconnect:
             pass
+        finally:
+            app.state.metrics.incr("tts_stream_ended")
+            logger.info("tts.stream end session=%s received_bytes=%d", sid, guard.received)
 
     @app.websocket("/v1/chat")
     async def chat(ws: WebSocket):
+        if not await ws_auth_or_close(ws, settings.api_key):
+            app.state.metrics.incr("ws_unauthorized")
+            return
         await ws.accept()
+        sid = new_session_id()
+        app.state.metrics.incr("chat_sessions")
+        logger.info("chat start session=%s", sid)
+        ws_guard = WsGuard(
+            max_seconds=settings.ws_max_seconds,
+            max_frame_bytes=settings.ws_max_frame_bytes,
+            max_bytes=1024 * 1024 * 16,
+        )
         session: ChatSession | None = None
 
         async def _max_duration_guard() -> None:
@@ -192,6 +269,13 @@ def create_app(
                     break
                 msg = receive.result()
                 receive = asyncio.create_task(ws.receive())
+                if ws_guard.expired:
+                    await ws.send_json({"type": "error", "error": {"message": "session too long"}})
+                    break
+                violation = ws_guard.check_frame(msg)
+                if violation:
+                    await ws.send_json({"type": "error", "error": {"message": violation}})
+                    break
                 if msg.get("text") is None:
                     continue
                 try:
@@ -251,6 +335,8 @@ def create_app(
         finally:
             guard.cancel()
             receive.cancel()
+            app.state.metrics.incr("chat_ended")
+            logger.info("chat end session=%s received_bytes=%d", sid, ws_guard.received)
 
     return app
 

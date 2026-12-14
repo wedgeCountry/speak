@@ -1,0 +1,122 @@
+"""Tests for the hardened /v1 interface: bearer auth (HTTP + WS), loopback-only
+fallback, resource limits, /ready, /metrics (see docs/interface.md)."""
+
+import json
+import time
+
+import pytest
+from fastapi import HTTPException
+from starlette.datastructures import Headers
+from starlette.websockets import WebSocketDisconnect
+
+from app.config import Settings
+from app.main import create_app
+from app.security import WsGuard, check_auth
+from conftest import FRAME, SR, FakeLID, FakeSTT, FakeTTS, make_client, make_wav_bytes, make_wav_pcm
+
+KEY = "test-speak-key"
+AUTH = {"Authorization": f"Bearer {KEY}"}
+
+
+def make_authed_client(**kwargs):
+    kwargs.setdefault("settings", Settings(api_key=KEY))
+    client = make_client(**kwargs)
+    client.headers.update(AUTH)
+    return client
+
+
+def test_health_is_open_without_key():
+    client = make_client()
+    assert client.get("/health").status_code == 200
+
+
+def test_v1_http_requires_key_when_set():
+    client = make_client(settings=Settings(api_key=KEY))
+    assert client.post("/v1/stt", files={"file": ("a.wav", make_wav_bytes(0.5), "audio/wav")}).status_code == 401
+    assert client.post("/v1/tts", json={"text": "hi"}).status_code == 401
+    assert client.get("/ready").status_code == 401
+    assert client.get("/v1/metrics").status_code == 401
+    client.headers.update(AUTH)
+    assert client.get("/ready").status_code == 200
+    assert client.post("/v1/tts", json={"text": "hi"}).status_code == 200
+
+
+def test_wrong_key_rejected():
+    client = make_client(settings=Settings(api_key=KEY))
+    client.headers.update({"Authorization": "Bearer wrong"})
+    assert client.get("/ready").status_code == 401
+
+
+def test_ws_requires_key_when_set():
+    client = make_client(settings=Settings(api_key=KEY))
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect("/v1/stt/stream"):
+            pass
+    assert exc.value.code == 4401
+    client.headers.update(AUTH)
+    with client.websocket_connect("/v1/stt/stream") as ws:
+        ws.send_text(json.dumps({"type": "end"}))
+        ev = ws.receive_json()
+    assert ev["type"] == "done"
+
+
+def test_loopback_only_without_key():
+    # no key + loopback peer (testclient) -> allowed
+    check_auth(Headers({}), "testclient", None)
+    # no key + remote peer -> 403
+    with pytest.raises(HTTPException) as exc:
+        check_auth(Headers({}), "10.0.0.5", None)
+    assert exc.value.status_code == 403
+    # key set + remote peer with valid key -> allowed
+    check_auth(Headers({"authorization": f"Bearer {KEY}"}), "10.0.0.5", KEY)
+
+
+def test_refuses_non_loopback_bind_without_key():
+    with pytest.raises(RuntimeError):
+        create_app(settings=Settings(host="0.0.0.0"), stt_engine=FakeSTT(), tts_engine=FakeTTS(),
+                   vad_factory=lambda: None, lid_factory=lambda: FakeLID(), llm_client=None)
+
+
+def test_upload_cap_413():
+    client = make_authed_client(settings=Settings(api_key=KEY, max_upload_bytes=64))
+    res = client.post("/v1/stt", files={"file": ("a.wav", make_wav_bytes(0.5), "audio/wav")})
+    assert res.status_code == 413
+
+
+def test_ws_frame_too_large_sends_error_event():
+    client = make_authed_client(settings=Settings(api_key=KEY, ws_max_frame_bytes=100))
+    with client.websocket_connect("/v1/stt/stream") as ws:
+        ws.send_bytes(b"\x00" * 200)
+        ev = ws.receive_json()
+    assert ev["type"] == "error"
+    assert ev["message"] == "frame too large"
+
+
+def test_ws_max_duration_sends_error_event():
+    client = make_authed_client(settings=Settings(api_key=KEY, ws_max_seconds=1))
+    with client.websocket_connect("/v1/stt/stream") as ws:
+        time.sleep(1.1)
+        ws.send_bytes(make_wav_pcm(FRAME / SR))
+        ev = ws.receive_json()
+    assert ev["type"] == "error"
+    assert ev["message"] == "session too long"
+
+
+def test_metrics_count_sessions():
+    client = make_authed_client()
+    with client.websocket_connect("/v1/stt/stream") as ws:
+        ws.send_text(json.dumps({"type": "end"}))
+        while ws.receive_json()["type"] != "done":
+            pass
+    m = client.get("/v1/metrics").json()
+    assert m["stt_stream_sessions"] == 1
+    assert m["stt_stream_ended"] == 1
+
+
+def test_ws_guard_unit():
+    g = WsGuard(max_seconds=60, max_frame_bytes=10, max_bytes=20)
+    assert g.check_frame({"bytes": b"x" * 10}) is None
+    assert g.check_frame({"bytes": b"x" * 11}) == "frame too large"
+    assert g.check_frame({"text": "xxxxx"}) is None
+    assert g.check_frame({"text": "x" * 10}) == "session too large"
+    assert not g.expired
