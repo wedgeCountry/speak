@@ -20,9 +20,15 @@ class SileroLangDetector:
         self.sample_rate = sample_rate
         self.allowed = tuple(allowed)
         self._top_n = top_n
+        providers = ["CPUExecutionProvider"]
+        if "CUDAExecutionProvider" in ort.get_available_providers():
+            from .cuda import configure_cuda_path
+            configure_cuda_path()
+            ort.preload_dlls(directory="")
+            providers.insert(0, "CUDAExecutionProvider")
         self._session = ort.InferenceSession(
             hf_hub_download(LID_REPO, "lang_classifier_95.onnx"),
-            providers=ort.get_available_providers(),
+            providers=providers,
         )
         self._input_name = self._session.get_inputs()[0].name
         with open(hf_hub_download(LID_REPO, "lang_dict_95.json"), encoding="utf-8") as f:
