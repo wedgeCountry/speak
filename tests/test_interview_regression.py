@@ -1,15 +1,15 @@
-"""Regression tests: real Speak server vs. committed ground-truth transcript.
+"""Regression tests: real Speak server vs. committed ground-truth transcripts.
 
-The ground truth `tests/static/interview_transcript.json` is a diarized
-transcript of `tests/static/samples/Interview.mp4` (two interview partners).
-The tests boot the real server (uvicorn subprocess, real Whisper STT, real
-Silero VAD, real speaker diarization), stream the MP4's audio through
+Each case pairs a sample in `tests/static/samples/` with a committed
+ground-truth transcript in `tests/static/` (diarized: speakers + per-segment
+text). The tests boot the real server (uvicorn subprocess, real Whisper STT,
+real Silero VAD, real speaker diarization), stream the sample's audio through
 `WS /v1/stt/stream?diarize=true` — once as fast as possible, once paced like
 a live feed — save the server's transcription to JSON, and compare it with
 the ground truth.
 
 Disabled by default (also excluded from CI): these tests boot a real server
-and transcribe a 6.5 min file, taking minutes. Run them explicitly with:
+and transcribe real audio, taking minutes. Run them explicitly with:
     SPEAK_RUN_INTERVIEW_REGRESSION=1 python -m pytest tests/test_interview_regression.py
 """
 
@@ -28,13 +28,25 @@ import pytest
 
 STATIC = Path(__file__).parent / "static"
 SAMPLES = STATIC / "samples"
-MP4 = SAMPLES / "Interview.mp4"
-GROUND_TRUTH = STATIC / "interview_transcript.json"
-SERVER_OUT = STATIC / "interview_server_transcript.json"
+
+CASES = {
+    "interview": {
+        "sample": SAMPLES / "Interview.mp4",
+        "ground_truth": STATIC / "interview_transcript.json",
+        "server_out": STATIC / "interview_server_transcript.json",
+        "server_out_paced": STATIC / "interview_server_transcript_paced.json",
+    },
+    "politik_de": {
+        "sample": SAMPLES / "politik_de.wav",
+        "ground_truth": STATIC / "politik_de_transcript.json",
+        "server_out": STATIC / "politik_de_server_transcript.json",
+        "server_out_paced": STATIC / "politik_de_server_transcript_paced.json",
+    },
+}
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SPEAK_RUN_INTERVIEW_REGRESSION") != "1",
-    reason="heavy real-server interview regression; set SPEAK_RUN_INTERVIEW_REGRESSION=1 to run",
+    reason="heavy real-server regression; set SPEAK_RUN_INTERVIEW_REGRESSION=1 to run",
 )
 
 SR = 16000
@@ -57,7 +69,7 @@ def _ffmpeg():
     except ImportError:
         exe = shutil.which("ffmpeg")
         if exe is None:
-            pytest.skip("ffmpeg is required to decode the Interview.mp4 sample")
+            pytest.skip("ffmpeg is required to decode the audio samples")
         return exe
 
 
@@ -67,18 +79,24 @@ def _free_port():
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module")
-def interview_pcm():
-    if not MP4.exists():
-        pytest.skip("Interview.mp4 sample not present")
-    with tempfile.TemporaryDirectory() as td:
-        pcm = Path(td) / "interview.pcm"
-        subprocess.run(
-            [_ffmpeg(), "-y", "-loglevel", "error", "-i", str(MP4),
-             "-ac", "1", "-ar", str(SR), "-f", "s16le", str(pcm)],
-            check=True,
-        )
-        return pcm.read_bytes()
+_PCM_CACHE = {}
+
+
+def _pcm_for(case):
+    """Decode the case's sample to 16 kHz mono PCM16 (cached per module)."""
+    if case not in _PCM_CACHE:
+        cfg = CASES[case]
+        if not cfg["sample"].exists():
+            pytest.skip(f"{cfg['sample'].name} sample not present")
+        with tempfile.TemporaryDirectory() as td:
+            pcm = Path(td) / "sample.pcm"
+            subprocess.run(
+                [_ffmpeg(), "-y", "-loglevel", "error", "-i", str(cfg["sample"]),
+                 "-ac", "1", "-ar", str(SR), "-f", "s16le", str(pcm)],
+                check=True,
+            )
+            _PCM_CACHE[case] = pcm.read_bytes()
+    return _PCM_CACHE[case]
 
 
 @pytest.fixture(scope="module")
@@ -182,8 +200,8 @@ def _stream_session(base, pcm, language, pace=None):
     return asyncio.run(run())
 
 
-def _check_against_ground_truth(events, out_path):
-    ground_truth = json.loads(GROUND_TRUTH.read_text())
+def _check_against_ground_truth(events, out_path, gt_path):
+    ground_truth = json.loads(gt_path.read_text())
     finals = [e for e in events if e["type"] == "final" and e.get("text")]
     speakers_event = next(e for e in events if e["type"] == "speakers")
     server_transcript = {
@@ -208,9 +226,9 @@ def _check_against_ground_truth(events, out_path):
         f"  expected {gt_speakers}\n  got      {server_speakers}"
     )
 
-    # both interview partners must be identified as distinct speakers (the
-    # ground truth also contains the intro/jingle voice at the file start)
-    assert len(speakers_event["speakers"]) == len(ground_truth["speakers"]) >= 2, (
+    # every speaker the ground truth found must be found by the server too
+    # (the interview sample also contains the intro/jingle voice at the start)
+    assert len(speakers_event["speakers"]) == len(ground_truth["speakers"]), (
         f"server speakers {speakers_event['speakers']} vs ground truth {ground_truth['speakers']}"
     )
 
@@ -220,14 +238,18 @@ def _check_against_ground_truth(events, out_path):
         assert sv_sp == gt_sp, f"per-speaker text differs for {canonical}"
 
 
-def test_interview_server_matches_ground_truth(speak_server, interview_pcm):
-    language = json.loads(GROUND_TRUTH.read_text())["language"]
-    events = _stream_session(speak_server, interview_pcm, language)
-    _check_against_ground_truth(events, SERVER_OUT)
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_server_matches_ground_truth(speak_server, case):
+    cfg = CASES[case]
+    language = json.loads(cfg["ground_truth"].read_text())["language"]
+    events = _stream_session(speak_server, _pcm_for(case), language)
+    _check_against_ground_truth(events, cfg["server_out"], cfg["ground_truth"])
 
 
-def test_interview_server_matches_ground_truth_paced_streaming(speak_server, interview_pcm):
-    """Same comparison, but the MP4 audio is fed at a live-feed pace."""
-    language = json.loads(GROUND_TRUTH.read_text())["language"]
-    events = _stream_session(speak_server, interview_pcm, language, pace=PACE)
-    _check_against_ground_truth(events, STATIC / "interview_server_transcript_paced.json")
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_server_matches_ground_truth_paced_streaming(speak_server, case):
+    """Same comparison, but the audio is fed at a live-feed pace."""
+    cfg = CASES[case]
+    language = json.loads(cfg["ground_truth"].read_text())["language"]
+    events = _stream_session(speak_server, _pcm_for(case), language, pace=PACE)
+    _check_against_ground_truth(events, cfg["server_out_paced"], cfg["ground_truth"])
