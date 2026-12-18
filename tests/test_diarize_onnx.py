@@ -181,3 +181,34 @@ def test_onnx_broken_model_fails_at_load_not_at_runtime(tmp_path):
     onnx.save(model, str(tmp_path / "broken.onnx"))
     with pytest.raises(Exception):
         OnnxSpeakerEmbedder(str(tmp_path / "broken.onnx"))
+
+
+def test_resolve_model_path_hf_spec(monkeypatch, tmp_path):
+    from app.diarize import resolve_model_path
+
+    calls = []
+
+    def fake_download(repo_id, filename):
+        calls.append((repo_id, filename))
+        return str(tmp_path / "model.onnx")
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", fake_download)
+    out = resolve_model_path("hf://some-org/some-model/model.onnx")
+    assert out == str(tmp_path / "model.onnx")
+    assert calls == [("some-org/some-model", "model.onnx")]
+    # local paths pass through untouched
+    assert resolve_model_path("/tmp/x.onnx") == "/tmp/x.onnx"
+    with pytest.raises(ValueError, match="hf://"):
+        resolve_model_path("hf://broken")
+
+
+def test_config_default_speaker_model_and_disable(monkeypatch):
+    from app.config import DEFAULT_SPEAKER_EMBEDDING_MODEL, Settings
+
+    monkeypatch.delenv("SPEAKER_EMBEDDING_MODEL", raising=False)
+    assert Settings().speaker_embedding_model == DEFAULT_SPEAKER_EMBEDDING_MODEL
+    assert Settings.from_env().speaker_embedding_model == DEFAULT_SPEAKER_EMBEDDING_MODEL
+    monkeypatch.setenv("SPEAKER_EMBEDDING_MODEL", "")
+    assert Settings.from_env().speaker_embedding_model is None  # explicitly disabled
+    monkeypatch.setenv("SPEAKER_EMBEDDING_MODEL", "/local/model.onnx")
+    assert Settings.from_env().speaker_embedding_model == "/local/model.onnx"
