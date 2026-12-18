@@ -21,6 +21,24 @@ dev = [
     "httpx>=0.27",
     "imageio-ffmpeg>=0.5",
 ]
+# Full dependency set for running the complete test suite locally (the CI
+# job installs this too). Install the CPU-only torch wheel first so "torch"
+# does not pull the CUDA build:
+#   python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   python -m pip install -e ".[test]"
+test = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "imageio-ffmpeg>=0.5",
+    "onnx",
+    "torch",
+    "silero-vad>=5.1",
+    "faster-whisper>=1.1",
+    "piper-tts>=1.3",
+    "langdetect>=1.0",
+    "onnxruntime>=1.17",
+    "websockets",
+]
 cpu = ["onnxruntime>=1.17"]
 # PyPI ORT 1.22 targets CUDA 12.x / cuDNN 9; keep these pins together.
 gpu-cu12 = [

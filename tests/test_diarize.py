@@ -40,13 +40,18 @@ def test_registry_new_voice_gets_new_label():
     assert reg.labels == ["Speaker 1", "Speaker 2"]
 
 
-def test_registry_short_segment_inherits_previous_speaker():
-    embedder = FakeEmbedder([V1])
+def test_registry_short_segment_matches_but_never_creates():
+    embedder = FakeEmbedder([V1, V1, V2])
     reg = SpeakerRegistry(embedder, threshold=0.55, min_segment_ms=1500, sample_rate=SR)
     assert reg.assign(np.zeros(SR, dtype=np.float32)) == ("Speaker 1", True)
-    label, is_new = reg.assign(np.zeros(100, dtype=np.float32))  # far below 1500 ms
+    # short segment of the known speaker: matched, not inherited blindly
+    assert reg.assign(np.zeros(100, dtype=np.float32)) == ("Speaker 1", False)
+    # short segment of an UNKNOWN voice: must not create a new speaker
+    label, is_new = reg.assign(np.zeros(100, dtype=np.float32))
     assert (label, is_new) == ("Speaker 1", False)
-    assert embedder.calls == 1  # no embedding computed for the short segment
+    assert reg.labels == ["Speaker 1"]
+    # a long segment of a new voice still creates Speaker 2
+    assert reg.assign(np.zeros(2 * SR, dtype=np.float32)) == ("Speaker 2", True)
 
 
 def _two_segment_pattern():

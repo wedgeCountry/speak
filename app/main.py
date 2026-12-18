@@ -179,7 +179,11 @@ def create_app(
         offset = 0
         for seg in segments:
             text = app.state.stt.transcribe(seg, language=lang, vad=True)
-            speaker, _ = registry.assign(seg)
+            try:
+                speaker, _ = registry.assign(seg)
+            except Exception:
+                logger.warning("speaker assignment failed; leaving segment unlabeled", exc_info=True)
+                speaker = None
             out.append({
                 "start": round(offset / settings.sample_rate, 3),
                 "end": round((offset + seg.size) / settings.sample_rate, 3),

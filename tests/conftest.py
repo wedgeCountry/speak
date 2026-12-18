@@ -180,7 +180,24 @@ def make_lid_factory():
     return lambda: OnnxLangDetector()
 
 
-def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, llm_client=None, speaker_factory=None):
+class PatternVAD:
+    """Stateless pattern VAD: unlike FakeVAD, reset() keeps the position, so a
+    multi-segment pattern is consumed exactly once across segment closes."""
+
+    def __init__(self, pattern):
+        self.pattern = list(pattern)
+        self.pos = 0
+
+    def reset(self):
+        pass
+
+    def __call__(self, frame):
+        v = self.pattern[self.pos] if self.pos < len(self.pattern) else False
+        self.pos += 1
+        return v
+
+
+def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, llm_client=None, speaker_factory=None, vad_factory=None):
     from fastapi.testclient import TestClient
 
     settings = settings or Settings()
@@ -189,7 +206,7 @@ def make_client(vad_pattern=None, settings=None, stt_engine=None, lid=None, llm_
         settings=settings,
         stt_engine=stt_engine or FakeSTT(),
         tts_engine=FakeTTS(),
-        vad_factory=lambda: FakeVAD(vad_pattern or []),
+        vad_factory=vad_factory or (lambda: FakeVAD(vad_pattern or [])),
         lid_factory=lambda: lid,
         llm_client=llm_client,
         speaker_factory=speaker_factory,
