@@ -28,7 +28,11 @@ Server-side policy implemented here (not in the JS client):
   not name a language explicitly (the en/de voice loop),
 - **session policy**: at most one active STT stream per client, a max session
   duration, and a max buffered-recording size,
-- **upload cap** on ``POST /stt`` (mirrors Speak's ``MAX_UPLOAD_BYTES``).
+- **upload cap** on ``POST /stt`` (mirrors Speak's ``MAX_UPLOAD_BYTES``),
+- **voice selection**: ``voices`` maps ``language`` (or ``"default"``) to a
+  Speak voice name, applied to TTS requests/streams server-side,
+- **TTS caching**: ``POST /tts`` responses are cached (LRU, bounded by entries
+  and bytes), keyed by (text, language, voice).
 
 Endpoints under ``prefix`` (default ``/api``):
 
@@ -38,7 +42,10 @@ Endpoints under ``prefix`` (default ``/api``):
                             partial/final/done JSON events out (Speak /v1/stt/stream).
                             If the upstream stream fails, falls back server-side to
                             POST /v1/stt with a WAV built via app.audio.wav_bytes.
-    POST /tts               JSON {"text", "language"?} -> WAV audio       (Speak /v1/tts)
+    POST /tts               JSON {"text", "language"?, "voice"?} -> WAV audio (cached)
+    WS   /voice/tts/stream  streaming TTS proxy: JSON {"type":"text"} frames in,
+                            start event + binary PCM16 out + done (Speak /v1/tts/stream);
+                            the voice is injected server-side
     POST /voice/test        JSON {"host", "port"} -> {"available", "stt", "tts"},
                             probed with the server-side configured API key
 """
@@ -47,6 +54,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import threading
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 
 import httpx
@@ -134,6 +143,7 @@ class VoiceTestRequest(BaseModel):
 class TTSRequest(BaseModel):
     text: str
     language: str | None = None  # explicit en/de wins; otherwise the detected language is used
+    voice: str | None = None  # explicit voice wins; otherwise the voices map is used
 
 
 def create_bridge_router(
@@ -145,6 +155,9 @@ def create_bridge_router(
     get_client_key: ClientKey | None = None,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     max_session_seconds: int = DEFAULT_MAX_SESSION_SECONDS,
+    voices: dict[str, str] | None = None,
+    tts_cache_entries: int = 128,
+    tts_cache_max_bytes: int = 64 * 1024 * 1024,
 ) -> APIRouter:
     """Build the bridge router. See the module docstring for the contract."""
     router = APIRouter(prefix=prefix, tags=["webbridge"])
@@ -154,6 +167,18 @@ def create_bridge_router(
     client_key = get_client_key or (lambda *a, **k: "default")
     last_language: dict[str, str] = {}  # per client: last language detected by STT
     active_sessions: set[str] = set()  # client keys with an open STT stream
+    tts_cache: OrderedDict[tuple, bytes] = OrderedDict()  # (text, language, voice) -> WAV
+    tts_cache_bytes = 0
+    cache_lock = threading.Lock()
+
+    def _select_voice(explicit: str | None, lang: str | None) -> str | None:
+        if explicit:
+            return explicit
+        if voices:
+            if lang and lang in voices:
+                return voices[lang]
+            return voices.get("default")
+        return None
 
     def _target() -> tuple[str, dict[str, str]]:
         base, key = get_target()
@@ -193,15 +218,41 @@ def create_bridge_router(
             raise HTTPException(status_code=res.status_code, detail=res.text[:200])
         return res.json()  # {"text": ..., "language": ...}
 
+    def _cache_get(key: tuple) -> bytes | None:
+        with cache_lock:
+            if key in tts_cache:
+                tts_cache.move_to_end(key)
+                return tts_cache[key]
+            return None
+
+    def _cache_put(key: tuple, wav: bytes) -> None:
+        nonlocal tts_cache_bytes
+        with cache_lock:
+            if key in tts_cache:
+                tts_cache_bytes -= len(tts_cache[key])
+                del tts_cache[key]
+            tts_cache[key] = wav
+            tts_cache_bytes += len(wav)
+            while tts_cache and (len(tts_cache) > tts_cache_entries or tts_cache_bytes > tts_cache_max_bytes):
+                _, old = tts_cache.popitem(last=False)
+                tts_cache_bytes -= len(old)
+
     @router.post("/tts", dependencies=http_deps)
     async def tts(req: TTSRequest, request: Request) -> Response:
         base, headers = _target()
-        body: dict = {"text": req.text}
         # explicit language wins; otherwise chain the language detected by this
         # client's last STT session (the en/de voice loop)
         lang = req.language if req.language in ("en", "de") else last_language.get(client_key(request))
+        voice = _select_voice(req.voice, lang)
+        cache_key = (req.text, lang, voice)
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return Response(content=cached, media_type="audio/wav")
+        body: dict = {"text": req.text}
         if lang:
             body["language"] = lang
+        if voice:
+            body["voice"] = voice
         async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
             try:
                 res = await client.post(f"{base}/v1/tts", json=body)
@@ -209,7 +260,58 @@ def create_bridge_router(
                 raise HTTPException(status_code=502, detail=f"Speak server unreachable: {e}") from e
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text[:200])
+        _cache_put(cache_key, res.content)
         return Response(content=res.content, media_type="audio/wav")
+
+    @router.websocket("/voice/tts/stream")
+    async def tts_stream(ws: WebSocket, language: str | None = None) -> None:
+        """Streaming TTS proxy: JSON text frames in, start/PCM16/done out.
+        The voice is selected server-side and injected into the text frames."""
+        if ws_guard is not None and not await ws_guard(ws):
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        base, headers = _target()
+        lang = language if language in ("en", "de") else last_language.get(client_key(ws))
+        voice = _select_voice(None, lang)
+        uri = _ws_url(base, "/v1/tts/stream", lang if lang in ("en", "de") else None)
+        try:
+            async with websockets.connect(uri, open_timeout=10, close_timeout=1, additional_headers=headers) as upstream:
+
+                async def pump_frames() -> None:
+                    while True:
+                        msg = await ws.receive()
+                        if msg["type"] == "websocket.disconnect":
+                            return
+                        text = msg.get("text")
+                        if text is None:
+                            continue
+                        try:
+                            ctrl = json.loads(text)
+                        except json.JSONDecodeError:
+                            continue
+                        if ctrl.get("type") == "text" and not ctrl.get("voice") and voice:
+                            ctrl = {**ctrl, "voice": voice}
+                        try:
+                            await upstream.send(json.dumps(ctrl))
+                        except Exception:
+                            return
+
+                pump = asyncio.create_task(pump_frames())
+                try:
+                    async for message in upstream:
+                        if isinstance(message, bytes):
+                            await ws.send_bytes(message)
+                        else:
+                            await ws.send_text(message)
+                finally:
+                    pump.cancel()
+                    await asyncio.gather(pump, return_exceptions=True)
+        except (OSError, websockets.WebSocketException):
+            with contextlib.suppress(Exception):
+                await ws.send_json({"type": "error", "message": "Speak server unreachable"})
+        with contextlib.suppress(Exception):
+            await ws.close()
 
     @router.websocket("/voice/stt/stream")
     async def stt_stream(ws: WebSocket, language: str | None = None) -> None:

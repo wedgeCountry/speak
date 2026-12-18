@@ -24,11 +24,16 @@ from app.webbridge import create_bridge_router
 app = FastAPI()
 
 # your own config/store decides which Speak server and which API key to use
-app.include_router(create_bridge_router(lambda: (SPEAK_BASE_URL, SPEAK_API_KEY), prefix="/api"))
+app.include_router(create_bridge_router(
+    lambda: (SPEAK_BASE_URL, SPEAK_API_KEY),
+    prefix="/api",
+    voices={"de": "de-voice", "default": "default-voice"},  # optional per-language voices
+))
 ```
 
 `create_bridge_router(get_target, *, prefix="/api", auth=None, ws_guard=None,
-get_client_key=None, max_upload_bytes=…, max_session_seconds=…)`:
+get_client_key=None, max_upload_bytes=…, max_session_seconds=…,
+voices=None, tts_cache_entries=128, tts_cache_max_bytes=64MB)`:
 
 - `get_target()` → `(base_url, api_key | None)` — called per request, so per-user
   overrides work (pass `get_client_key` to key per-client state by user/session).
@@ -42,12 +47,14 @@ Endpoints provided under the prefix:
 | `GET /api/status` | `{available, stt, tts}` — from Speak `/health` + `/ready` |
 | `WS /api/voice/stt/stream` | streaming STT: PCM16 16 kHz mono in, `partial`/`final`/`done` out; server-side WAV fallback if the upstream fails |
 | `POST /api/stt` | non-streaming STT (multipart WAV), upload-capped |
-| `POST /api/tts` | `{text, language?}` → WAV; chains the language detected by the client's last STT session unless `language` is given |
+| `POST /api/tts` | `{text, language?, voice?}` → WAV; chains the detected language and picks the voice server-side; responses cached (LRU) |
+| `WS /api/voice/tts/stream` | streaming TTS: `{type:"text"}` frames in, `start` + PCM16 + `done` out; voice injected server-side |
 | `POST /api/voice/test` | `{host, port}` → probe with the server-side key (never send the key from the browser) |
 
 Server-side policy included: Bearer auth on every upstream call (HTTP and WS),
-`language=auto` STT with detected-language chaining into TTS, one STT session per
-client, session duration and recording-size caps, upload cap.
+`language=auto` STT with detected-language chaining into TTS, per-language voice
+selection, TTS response cache, one STT session per client, session duration and
+recording-size caps, upload cap.
 
 ## 2. Serve and use the shipped JS modules
 
@@ -86,8 +93,8 @@ speakBtn.onclick = () => speaker.isSpeaking() ? speaker.stop() : speaker.speak(t
 ```
 
 - `speak_bridge.js` — protocol only: `voiceStatus()`, `transcribeAudio()`,
-  `openSttStream()`, `synthesizeSpeech()`, `testVoiceServer()`. No DOM, no
-  credentials.
+  `openSttStream()`, `openTtsStream()` (streaming TTS; PCM chunks via `onPcm`),
+  `synthesizeSpeech()`, `testVoiceServer()`. No DOM, no credentials.
 - `speak_client.js` — DOM-free core: `Pcm16Streamer` (mic → 16 kHz PCM16),
   `encodeWav`, `joinTranscript`/`spliceAtCursor`, and the `createSttRecorder` /
   `createSpeaker` factories above. The recorder renders live partial/final

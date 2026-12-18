@@ -72,6 +72,42 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
     return await res.blob();
   }
 
+  // WS {prefix}/voice/tts/stream: JSON {"type":"text"} frames out, start event +
+  // binary PCM16 chunks + done in. The bridge injects the selected voice server-side.
+  function openTtsStream({ language, onEvent, onPcm, onError } = {}) {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const params = language ? "?language=" + encodeURIComponent(language) : "";
+    const ws = new WebSocket(`${scheme}://${location.host}${base}/voice/tts/stream${params}`);
+    ws.binaryType = "arraybuffer";
+    let settle;
+    const done = new Promise((res) => (settle = res));
+    ws.onmessage = (e) => {
+      if (typeof e.data !== "string") {
+        onPcm?.(e.data);
+        return;
+      }
+      let ev;
+      try { ev = JSON.parse(e.data); } catch { return; }
+      if (ev.type === "done") settle(true);
+      else if (ev.type === "error") { onError?.(ev.message || "Read-aloud failed."); settle(false); }
+      else onEvent?.(ev);
+    };
+    ws.onerror = () => { onError?.(); settle(false); };
+    ws.onclose = () => settle(false);
+    return {
+      get open() { return ws.readyState === WebSocket.OPEN; },
+      sendText: (text, voice) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const frame = { type: "text", text };
+        if (voice) frame.voice = voice;
+        ws.send(JSON.stringify(frame));
+      },
+      end: () => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" })); },
+      waitDone: (ms = 30000) => Promise.race([done, new Promise((r) => setTimeout(() => r(false), ms))]),
+      close: () => { try { ws.close(); } catch {} },
+    };
+  }
+
   // POST {prefix}/voice/test {"host", "port"} -> {"available", "stt", "tts"}
   // Probes the given host/port with the server-side configured API key.
   async function testVoiceServer({ host, port }) {
@@ -87,5 +123,5 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
     return await res.json();
   }
 
-  return { voiceStatus, transcribeAudio, openSttStream, synthesizeSpeech, testVoiceServer };
+  return { voiceStatus, transcribeAudio, openSttStream, openTtsStream, synthesizeSpeech, testVoiceServer };
 }

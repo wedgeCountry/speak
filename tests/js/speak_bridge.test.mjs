@@ -81,6 +81,52 @@ test("testVoiceServer posts host/port only (no API key) and returns the probe re
   });
 });
 
+test("openTtsStream sends text frames (with voice) and routes start/pcm/done", async () => {
+  class FakeWS {
+    static OPEN = 1;
+    constructor(url) {
+      this.url = url;
+      this.readyState = FakeWS.OPEN;
+      this.sent = [];
+      this.binaryType = "";
+      FakeWS.last = this;
+    }
+    send(d) { this.sent.push(d); }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  const oldWS = globalThis.WebSocket;
+  const oldLocation = globalThis.location;
+  globalThis.WebSocket = FakeWS;
+  globalThis.location = { protocol: "http:", host: "app.test" };
+  try {
+    const bridge = createSpeakBridge({ prefix: "/api" });
+    const events = [];
+    const pcm = [];
+    const tts = bridge.openTtsStream({
+      language: "de",
+      onEvent: (ev) => events.push(ev),
+      onPcm: (buf) => pcm.push(buf),
+      onError: () => {},
+    });
+    const ws = FakeWS.last;
+    assert.equal(ws.url, "ws://app.test/api/voice/tts/stream?language=de");
+    assert.equal(ws.binaryType, "arraybuffer");
+    tts.sendText("Hallo", "de-voice");
+    tts.end();
+    assert.deepEqual(JSON.parse(ws.sent[0]), { type: "text", text: "Hallo", voice: "de-voice" });
+    assert.deepEqual(JSON.parse(ws.sent[1]), { type: "end" });
+    ws.onmessage({ data: JSON.stringify({ type: "start", sample_rate: 24000 }) });
+    ws.onmessage({ data: new ArrayBuffer(8) });
+    ws.onmessage({ data: JSON.stringify({ type: "done" }) });
+    assert.deepEqual(events, [{ type: "start", sample_rate: 24000 }]);
+    assert.equal(pcm.length, 1);
+    assert.equal(await tts.waitDone(1000), true);
+  } finally {
+    globalThis.WebSocket = oldWS;
+    globalThis.location = oldLocation;
+  }
+});
+
 test("openSttStream builds the ws URL and dispatches partial/final/done events", async () => {
   class FakeWS {
     static OPEN = 1;

@@ -50,6 +50,25 @@ def _make_stub_speak(record: dict) -> FastAPI:
         pcm = b"\x00\x01" * 24000
         return Response(content=wav_bytes(pcm, 24000), media_type="audio/wav")
 
+    @app.websocket("/v1/tts/stream")
+    async def tts_stream(ws: WebSocket):
+        record.setdefault("tts_ws_frames", []).append(ws.scope.get("path", ""))
+        await ws.accept()
+        await ws.send_json({"type": "start", "sample_rate": 24000, "format": "pcm16", "channels": 1})
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg.get("text") is not None:
+                    ctrl = json.loads(msg["text"])
+                    record.setdefault("tts_ws_ctrl", []).append(ctrl)
+                    if ctrl.get("type") == "text":
+                        await ws.send_bytes(b"\x00\x01" * 2400)
+                    elif ctrl.get("type") == "end":
+                        await ws.send_json({"type": "done"})
+                        break
+        except Exception:
+            pass
+
     @app.websocket("/v1/stt/stream")
     async def stt_stream(ws: WebSocket):
         record.setdefault("ws_auth", []).append(ws.headers.get("authorization"))
@@ -260,6 +279,58 @@ def test_stt_buffer_cap(stub_speak):
         ws.send_text(json.dumps({"type": "end"}))
         ev = ws.receive_json()
         assert ev == {"type": "error", "message": "recording too large"}
+
+
+def test_tts_voice_selection_server_side(stub_speak):
+    record, port = stub_speak
+    record.setdefault("tts_body", []).clear()
+    voices = {"de": "de-voice", "default": "default-voice"}
+    client = _make_client(port, voices=voices)
+    client.post("/api/tts", json={"text": "hallo", "language": "de"})
+    assert record["tts_body"][-1].get("voice") == "de-voice"
+    client.post("/api/tts", json={"text": "hello"})  # no language, nothing detected yet
+    assert record["tts_body"][-1].get("voice") == "default-voice"
+    client.post("/api/tts", json={"text": "hi", "language": "en", "voice": "custom"})
+    assert record["tts_body"][-1].get("voice") == "custom"
+
+
+def test_tts_cache_hits_same_text_language_voice(stub_speak):
+    record, port = stub_speak
+    record.setdefault("tts_body", []).clear()
+    client = _make_client(port)
+    r1 = client.post("/api/tts", json={"text": "cache me", "language": "en"})
+    r2 = client.post("/api/tts", json={"text": "cache me", "language": "en"})
+    assert r1.status_code == r2.status_code == 200
+    assert r1.content == r2.content
+    assert len(record["tts_body"]) == 1  # second call served from cache
+    client.post("/api/tts", json={"text": "cache me", "language": "de"})  # different key
+    assert len(record["tts_body"]) == 2
+
+
+def test_tts_stream_proxies_pcm_and_injects_voice(stub_speak):
+    record, port = stub_speak
+    record.setdefault("tts_ws_ctrl", []).clear()
+    client = _make_client(port, voices={"de": "de-voice"})
+    with client.websocket_connect("/api/voice/tts/stream?language=de") as ws:
+        ws.send_text(json.dumps({"type": "text", "text": "Hallo Welt"}))
+        ws.send_text(json.dumps({"type": "end"}))
+        events = []
+        pcm = b""
+        while True:
+            msg = ws.receive()
+            if "bytes" in msg and msg["bytes"] is not None:
+                pcm += msg["bytes"]
+                continue
+            ev = json.loads(msg["text"])
+            events.append(ev)
+            if ev["type"] == "done":
+                break
+    assert events[0]["type"] == "start" and events[0]["sample_rate"] == 24000
+    assert events[-1]["type"] == "done"
+    assert len(pcm) == 2400 * 2
+    text_frames = [c for c in record["tts_ws_ctrl"] if c.get("type") == "text"]
+    assert text_frames[0]["text"] == "Hallo Welt"
+    assert text_frames[0]["voice"] == "de-voice"  # injected server-side
 
 
 def test_stt_stream_falls_back_to_wav_post_when_upstream_ws_broken(stub_speak):
