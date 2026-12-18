@@ -1,3 +1,4 @@
+import logging
 from typing import Protocol
 
 import numpy as np
@@ -5,6 +6,8 @@ import numpy as np
 from .audio import pcm16_to_float32
 from .lid import SUPPORTED_LANGUAGES
 from .vad import Endpointing
+
+logger = logging.getLogger("speak")
 
 
 class STTEngine(Protocol):
@@ -105,10 +108,16 @@ class STTStreamSession:
             if text:
                 event = self._event(kind, text, language)
                 if self.registry is not None and kind == "final":
-                    label, is_new = self.registry.assign(seg)
-                    event["speaker"] = label
-                    if is_new:
-                        event["speaker_new"] = True
+                    # Diarization must never break transcription: an embedding
+                    # failure yields an unlabeled final, not a dead session.
+                    try:
+                        label, is_new = self.registry.assign(seg)
+                    except Exception:
+                        logger.warning("speaker assignment failed; emitting unlabeled final", exc_info=True)
+                    else:
+                        event["speaker"] = label
+                        if is_new:
+                            event["speaker_new"] = True
                 events.append(event)
         return events
 
