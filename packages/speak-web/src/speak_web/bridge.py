@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import threading
 from collections import OrderedDict
@@ -70,7 +71,7 @@ STT_SAMPLE_RATE = 16000
 DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 DEFAULT_MAX_SESSION_SECONDS = 300
 
-GetTarget = Callable[..., "tuple[str, str | None]"]  # called with the Request/WebSocket
+GetTarget = Callable[..., "tuple[str, str | None] | Awaitable[tuple[str, str | None]]"]  # called with the Request/WebSocket; may be async
 WsGuard = Callable[[WebSocket], Awaitable[bool]]
 ClientKey = Callable[..., str]
 
@@ -180,20 +181,23 @@ def create_bridge_router(
             return voices.get("default")
         return None
 
-    def _target(scope) -> tuple[str, dict[str, str]]:
-        base, key = get_target(scope)
+    async def _target(scope) -> tuple[str, dict[str, str]]:
+        result = get_target(scope)
+        if inspect.isawaitable(result):
+            result = await result
+        base, key = result
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         return base.rstrip("/"), headers
 
     @router.get("/status", dependencies=http_deps)
     async def status(request: Request) -> JSONResponse:
-        base, headers = _target(request)
+        base, headers = await _target(request)
         return JSONResponse(await _probe(base, headers))
 
     @router.post("/test", dependencies=http_deps)
     async def voice_test(req: VoiceTestRequest, request: Request) -> dict:
         host, port = _validate_target(req.host, req.port)
-        _, headers = _target(request)  # configured API key, server-side only
+        _, headers = await _target(request)  # configured API key, server-side only
         return await _probe(f"http://{host}{':' + port if port else ''}", headers)
 
     @router.post("/stt", dependencies=http_deps)
@@ -202,7 +206,7 @@ def create_bridge_router(
         if len(data) > max_upload_bytes:
             raise HTTPException(status_code=413, detail="upload too large")
         params = {"language": language} if language in ("en", "de", "auto") else None
-        base, headers = _target(request)
+        base, headers = await _target(request)
         async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
             try:
                 res = await client.post(
@@ -239,7 +243,7 @@ def create_bridge_router(
 
     @router.post("/tts", dependencies=http_deps)
     async def tts(req: TTSRequest, request: Request) -> Response:
-        base, headers = _target(request)
+        base, headers = await _target(request)
         # explicit language wins; otherwise chain the language detected by this
         # client's last STT session (the en/de voice loop)
         lang = req.language if req.language in ("en", "de") else last_language.get(client_key(request))
@@ -271,7 +275,7 @@ def create_bridge_router(
             await ws.close(code=4401)
             return
         await ws.accept()
-        base, headers = _target(ws)
+        base, headers = await _target(ws)
         lang = language if language in ("en", "de") else last_language.get(client_key(ws))
         voice = _select_voice(None, lang)
         uri = _ws_url(base, "/v1/tts/stream", lang if lang in ("en", "de") else None)
@@ -320,7 +324,7 @@ def create_bridge_router(
             return
         await ws.accept()
         key = client_key(ws)
-        base, headers = _target(ws)
+        base, headers = await _target(ws)
         if key in active_sessions:
             await ws.send_json({"type": "error", "message": "an STT session is already active for this client"})
             await ws.close(code=4409)

@@ -130,6 +130,20 @@ def _make_client(port: int, **router_kwargs) -> TestClient:
     return TestClient(app)
 
 
+def test_get_target_may_be_async(stub_speak):
+    _, port = stub_speak
+    app = FastAPI()
+
+    async def target(scope):
+        return f"http://127.0.0.1:{port}", API_KEY
+
+    app.include_router(create_bridge_router(target, prefix="/api"))
+    client = TestClient(app)
+    resp = client.get("/api/status")
+    assert resp.status_code == 200
+    assert resp.json()["available"] is True
+
+
 def test_status_aggregates_health_and_ready(stub_speak):
     _, port = stub_speak
     client = _make_client(port)
