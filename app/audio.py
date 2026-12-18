@@ -3,6 +3,10 @@ import wave
 
 import numpy as np
 
+from speak_web._wav import wav_bytes  # single source, shared with the speak-web wheel
+
+__all__ = ["pcm16_to_float32", "float32_to_pcm16", "wav_bytes", "decode_wav", "resample_linear"]
+
 
 def pcm16_to_float32(data: bytes) -> np.ndarray:
     return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
@@ -10,16 +14,6 @@ def pcm16_to_float32(data: bytes) -> np.ndarray:
 
 def float32_to_pcm16(x: np.ndarray) -> bytes:
     return (np.clip(x, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-
-
-def wav_bytes(pcm: bytes, sample_rate: int, channels: int = 1) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(channels)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(pcm)
-    return buf.getvalue()
 
 
 def decode_wav(data: bytes) -> tuple[np.ndarray, int]:

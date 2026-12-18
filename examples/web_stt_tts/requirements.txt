@@ -1,0 +1,2 @@
+# speak-web (the wheel with the bridge router + JS client) comes from this repo:
+# pip install -e packages/speak-web
