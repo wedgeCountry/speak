@@ -105,25 +105,8 @@ for `WS /v1/chat`. MeloTTS is an optional dependency: `pip install -e ".[melotts
 
 ## GPU setup
 
-The server uses GPU acceleration for STT (faster-whisper) and TTS. Ensure you
-have an NVIDIA GPU with CUDA support (tested on RTX 3060), driver ≥ 550
-(CUDA 12.x), and cuDNN + libcublas12:
+Use the `gpu-cu12` extra for CUDA 12. See the [Windows setup and inference smoke test](../README.md#windows-nvidia-gpu-cuda-12) before launching the server.
 
-```bash
-sudo apt install libcublas12 cuda-toolkit cuda-cudnn
-pip install -e ".[gpu]"   # onnxruntime-gpu; CPU-only onnxruntime is the default dep
-```
-
-Verify CUDA is available:
-
-```bash
-nvidia-smi
-python -c "import onnxruntime as ort; print(ort.get_available_providers())"
-# GPU present: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider']
-```
-
-If you see only `CPUExecutionProvider`, reinstall `onnxruntime-gpu` or check
-driver compatibility.
 
 ## Hugging Face setup
 
