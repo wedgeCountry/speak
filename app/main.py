@@ -217,7 +217,11 @@ def create_app(
         guard = WsGuard(
             max_seconds=settings.ws_max_seconds,
             max_frame_bytes=settings.ws_max_frame_bytes,
-            max_bytes=settings.sample_rate * 2 * max(1, settings.ws_max_seconds),
+            max_bytes=(
+                settings.sample_rate * 2 * settings.ws_max_seconds
+                if settings.ws_max_seconds > 0
+                else 0  # 0 = unlimited, matches ws_max_seconds=0
+            ),
         )
         endpointing = Endpointing(
             app.state.vad_factory(),
@@ -266,7 +270,7 @@ def create_app(
                     logger.info(
                         "stt.stream limit reached: %s session=%s received_bytes=%d max_bytes=%d max_frame_bytes=%d",
                         violation, sid, guard.received,
-                        settings.sample_rate * 2 * max(1, settings.ws_max_seconds),
+                        guard.max_bytes,
                         settings.ws_max_frame_bytes,
                     )
                     await ws.send_json({"type": "error", "message": violation})

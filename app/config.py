@@ -102,7 +102,7 @@ class Settings:
     api_key: str | None = None
     allow_no_api_key: bool = False
     max_upload_bytes: int = 25 * 1024 * 1024
-    ws_max_seconds: int = 300
+    ws_max_seconds: int = 0  # 0 = no time limit
     ws_max_frame_bytes: int = 1024 * 1024
 
     @classmethod
@@ -144,7 +144,7 @@ class Settings:
             api_key=_env_opt("SPEAK_API_KEY"),
             allow_no_api_key=_env_bool("SPEAK_ALLOW_NO_API_KEY", "false"),
             max_upload_bytes=_env_int("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)),
-            ws_max_seconds=_env_int("WS_MAX_SECONDS", "300"),
+            ws_max_seconds=_env_int("WS_MAX_SECONDS", "0"),
             ws_max_frame_bytes=_env_int("WS_MAX_FRAME_BYTES", str(1024 * 1024)),
         )
 
