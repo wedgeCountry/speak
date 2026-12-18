@@ -1,23 +1,27 @@
 """Minimal web example: STT + TTS through a running Speak server.
 
-Serves one page with a text area, a record button, a speaker button and a
-burger menu whose single entry opens the Speak server settings (the same
-host / port / API key configuration the chat app offers under "Voice").
+Serves one page with a text area, a microphone button, a speaker button and
+a burger menu whose single entry opens the Speak server settings (the same
+speech-mode / host / port / API key configuration the chat app offers under
+"Voice"). The microphone and speaker buttons behave exactly like the chat
+app's: streaming STT over a WebSocket proxy, system-speech fallback, live
+transcripts at the cursor, recording suppressed during playback.
 
-The browser only talks to this app (minimal JSON); every call to the Speak
-server happens here in Python:
+The browser only talks to this app (minimal JSON / WS); every call to the
+Speak server happens here in Python:
 
-    browser --JSON--> this app --HTTP--> Speak server (POST /v1/stt, /v1/tts)
+    browser --JSON/WS--> this app --HTTP/WS--> Speak server
 
 Endpoints of this example app (the "JSON bridge"):
 
-    GET  /                  the page (index.html)
-    GET  /api/status        {"available", "stt", "tts"} from Speak /health + /ready
-    POST /api/stt           multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
-    POST /api/tts           JSON {"text"}          -> WAV audio              (Speak /v1/tts)
-    GET  /api/settings      {"host", "port", "api_key_set"} of the configured Speak server
-    PUT  /api/settings       JSON {"host", "port", "api_key"?} to save them (api_key is write-only)
-    POST /api/voice/test    JSON {"host", "port", "api_key"} probe -> {"available", "stt", "tts"}
+    GET  /                    the page (index.html)
+    GET  /api/status          {"available", "stt", "tts"} from Speak /health + /ready
+    POST /api/stt             multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
+    WS   /api/voice/stt/stream  binary PCM16 chunks + {"type":"end"} -> JSON events (Speak /v1/stt/stream)
+    POST /api/tts             JSON {"text"}          -> WAV audio              (Speak /v1/tts)
+    GET  /api/settings        {"host", "port", "api_key_set", "speech_mode"} of the configured Speak server
+    PUT  /api/settings         JSON {"host", "port", "api_key"?, "speech_mode"?} to save them (api_key is write-only)
+    POST /api/voice/test      JSON {"host", "port", "api_key"} probe -> {"available", "stt", "tts"}
 
 The Speak server is configured via the burger menu and persisted in
 ``data/settings.json`` next to this file (created on first save); without a
@@ -40,13 +44,16 @@ Then open http://127.0.0.1:8080
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import websockets
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -56,6 +63,8 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8080"))
+
+SPEECH_MODES = ("system", "server", "none")
 
 app = FastAPI(title="speak-web-example")
 
@@ -71,11 +80,13 @@ def _env_defaults() -> dict[str, str]:
             "host": parts.hostname or "127.0.0.1",
             "port": str(parts.port) if parts.port else "",
             "api_key": os.environ.get("SPEAK_API_KEY", "").strip(),
+            "speech_mode": os.environ.get("SPEECH_MODE", "server").strip(),
         }
     return {
         "host": os.environ.get("SPEAK_HOST", "127.0.0.1").strip(),
         "port": os.environ.get("SPEAK_PORT", "8000").strip(),
         "api_key": os.environ.get("SPEAK_API_KEY", "").strip(),
+        "speech_mode": os.environ.get("SPEECH_MODE", "server").strip(),
     }
 
 
@@ -86,15 +97,25 @@ def _load_settings() -> dict[str, str]:
     except (OSError, json.JSONDecodeError):
         pass
     defaults = _env_defaults()
+    mode = (saved.get("speech_mode") or defaults["speech_mode"] or "server").strip()
     return {
         "host": (saved.get("host") or defaults["host"] or "127.0.0.1").strip(),
         "port": (saved.get("port") or defaults["port"] or "8000").strip(),
         "api_key": str(saved.get("api_key", defaults["api_key"])).strip(),
+        "speech_mode": mode if mode in SPEECH_MODES else "server",
     }
 
 
 def _base_url(host: str, port: str) -> str:
     return f"http://{host}{':' + port if port else ''}"
+
+
+def _ws_url(host: str, port: str, path: str, language: str | None = None) -> str:
+    base = _base_url(host, port)
+    uri = base.replace("https://", "wss://").replace("http://", "ws://") + path
+    if language:
+        uri += "?language=" + language
+    return uri
 
 
 def _validate_target(host: str, port: str) -> tuple[str, str]:
@@ -150,23 +171,27 @@ class SettingsOut(BaseModel):
     host: str
     port: str
     api_key_set: bool
+    speech_mode: str
 
 
 @app.get("/api/settings")
 async def get_settings() -> SettingsOut:
     s = _load_settings()
-    return SettingsOut(host=s["host"], port=s["port"], api_key_set=bool(s["api_key"]))
+    return SettingsOut(host=s["host"], port=s["port"], api_key_set=bool(s["api_key"]), speech_mode=s["speech_mode"])
 
 
 class SettingsUpdate(BaseModel):
     host: str = Field(min_length=1, max_length=255)
     port: str = Field(default="", max_length=10)
     api_key: str | None = Field(default=None, max_length=255)  # write-only: None = keep, "" = clear
+    speech_mode: str | None = None
 
 
 @app.put("/api/settings")
 async def put_settings(req: SettingsUpdate) -> SettingsOut:
     host, port = _validate_target(req.host, req.port)
+    if req.speech_mode is not None and req.speech_mode not in SPEECH_MODES:
+        raise HTTPException(status_code=422, detail="speech_mode must be one of system, server, none")
     saved: dict = {}
     try:
         saved = json.loads(SETTINGS_FILE.read_text())
@@ -176,9 +201,12 @@ async def put_settings(req: SettingsUpdate) -> SettingsOut:
     saved["port"] = port
     if req.api_key is not None:
         saved["api_key"] = req.api_key.strip()
+    if req.speech_mode is not None:
+        saved["speech_mode"] = req.speech_mode
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(json.dumps(saved))
-    return SettingsOut(host=host, port=port, api_key_set=bool(saved.get("api_key")))
+    s = _load_settings()
+    return SettingsOut(host=s["host"], port=s["port"], api_key_set=bool(s["api_key"]), speech_mode=s["speech_mode"])
 
 
 class VoiceTestRequest(BaseModel):
@@ -194,6 +222,50 @@ async def voice_test(req: VoiceTestRequest) -> dict:
     host, port = _validate_target(req.host, req.port)
     headers = {"Authorization": f"Bearer {req.api_key.strip()}"} if req.api_key.strip() else {}
     return await _probe(_base_url(host, port), headers)
+
+
+@app.websocket("/api/voice/stt/stream")
+async def stt_stream(ws: WebSocket, language: str | None = None) -> None:
+    """WS proxy to the Speak server's /v1/stt/stream: PCM16 chunks in, JSON events out.
+
+    Ends when the upstream ends (after the done event) or the client disconnects.
+    """
+    await ws.accept()
+    s = _load_settings()
+    headers = {"Authorization": f"Bearer {s['api_key']}"} if s["api_key"] else {}
+    lang = language if language in ("en", "de", "auto") else None
+    uri = _ws_url(s["host"], s["port"], "/v1/stt/stream", lang)
+    try:
+        async with websockets.connect(uri, open_timeout=10, close_timeout=1, additional_headers=headers) as upstream:
+
+            async def client_to_upstream() -> None:
+                while True:
+                    msg = await ws.receive()
+                    if msg["type"] == "websocket.disconnect":
+                        break
+                    data = msg.get("bytes")
+                    if data is not None:
+                        await upstream.send(data)
+                        continue
+                    text = msg.get("text")
+                    if text is not None:
+                        await upstream.send(text)
+
+            pump = asyncio.create_task(client_to_upstream())
+            try:
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await ws.send_bytes(message)
+                    else:
+                        await ws.send_text(message)
+            finally:
+                pump.cancel()
+                await asyncio.gather(pump, return_exceptions=True)
+    except (OSError, websockets.WebSocketException):
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            await ws.close()
 
 
 @app.post("/api/stt")

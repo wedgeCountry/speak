@@ -1,2 +1,3 @@
 # fastapi and uvicorn come from the speak repo itself: pip install -e .
 httpx>=0.27
+websockets>=14

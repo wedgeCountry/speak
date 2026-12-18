@@ -25,14 +25,14 @@
     font: inherit; padding: 0.6rem 1.2rem; border-radius: 0.5rem;
     border: 1px solid currentColor; background: none; cursor: pointer;
   }
-  button.on { background: #c62828; color: #fff; border-color: #c62828; }
-  #speakBtn.on { background: #1565c0; border-color: #1565c0; }
-  button:disabled { opacity: 0.4; cursor: default; }
+  .iconBtn { padding: 0.4rem 0.6rem; line-height: 0; }
+  .iconBtn svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2; fill: none; }
+  #micBtn.on { color: #c62828; }
+  #speakBtn.on { color: #1565c0; }
+  .u-hidden { display: none !important; }
 
   /* burger menu */
   #burgerWrap { position: relative; }
-  #burgerBtn { padding: 0.4rem 0.6rem; line-height: 0; }
-  #burgerBtn svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2; fill: none; }
   #burgerMenu {
     display: none; position: absolute; right: 0; top: 110%; z-index: 20;
     min-width: 10rem; padding: 0.4rem; border-radius: 0.5rem;
@@ -44,37 +44,40 @@
   #burgerMenu button:hover { background: rgba(127,127,127,0.15); }
   #burgerMenu svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; fill: none; }
 
-  /* settings overlay */
-  #overlay {
+  /* overlays (settings + error) */
+  .overlay {
     display: none; position: fixed; inset: 0; z-index: 30;
     background: rgba(0,0,0,0.4); align-items: center; justify-content: center;
   }
-  #overlay.open { display: flex; }
-  #overlay .panel {
+  .overlay.open { display: flex; }
+  .overlay .panel {
     background: Canvas; color: CanvasText; border: 1px solid currentColor;
     border-radius: 0.75rem; padding: 1.25rem; width: min(24rem, 92vw);
     display: flex; flex-direction: column; gap: 0.9rem;
   }
-  #overlay h2 { margin: 0; font-size: 1.1rem; }
+  .overlay h2 { margin: 0; font-size: 1.1rem; }
   .field { display: flex; flex-direction: column; gap: 0.3rem; }
   .field > label { font-size: 0.85rem; opacity: 0.85; }
   .inlineRow { display: flex; gap: 0.5rem; align-items: center; }
   .inlineRow input { flex: 1; }
-  .field input {
+  .checkRow { display: flex; gap: 0.4rem; align-items: center; font-size: 0.9rem; }
+  .field input[type="text"], .field input[type="password"] {
     font: inherit; padding: 0.45rem 0.6rem; border-radius: 0.4rem;
     border: 1px solid currentColor; background: transparent; color: inherit;
   }
   .field input[type="password"] { width: 100%; box-sizing: border-box; }
+  .connStatus { font-size: 0.85rem; }
   .connStatus.ok { color: #2e7d32; }
   .connStatus.err { color: #c62828; }
   .actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
+  #errorText { white-space: pre-wrap; }
 </style>
 </head>
 <body>
   <header>
     <h1>Speak web example</h1>
     <div id="burgerWrap">
-      <button id="burgerBtn" title="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+      <button id="burgerBtn" class="iconBtn" title="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
       <div id="burgerMenu">
         <button id="voiceSettingsBtn"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>Speak</button>
       </div>
@@ -84,30 +87,39 @@
   <div id="status">checking Speak server…</div>
   <textarea id="text" placeholder="Type here, or record with the microphone button…"></textarea>
   <div class="row">
-    <button id="recBtn" title="Record (speech-to-text)">🎤 Record</button>
-    <button id="speakBtn" title="Speak (text-to-speech)">🔊 Speak</button>
+    <button id="micBtn" class="iconBtn" title="Record (speech-to-text)"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg></button>
+    <button id="speakBtn" class="iconBtn" title="Speak (text-to-speech)"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
   </div>
 
-  <div id="overlay">
+  <div id="settingsOverlay" class="overlay">
     <div class="panel">
-      <h2>Speak server</h2>
+      <h2>Speak</h2>
       <div class="field">
-        <label for="voiceHost">Host / port</label>
-        <div class="inlineRow">
-          <input type="text" id="voiceHost" maxlength="255" placeholder="127.0.0.1">
-          <input type="text" id="voicePort" maxlength="10" placeholder="8000" style="max-width:6em">
+        <label>Speech (STT/TTS)</label>
+        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechSystem" value="system"> System API (browser)</label>
+        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechServer" value="server"> Server (Speak)</label>
+        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechNone" value="none"> Off</label>
+        <span id="speechStatus" class="connStatus"></span>
+      </div>
+      <div id="voiceServerFields">
+        <div class="field">
+          <label for="voiceHost">Speak server host / port</label>
+          <div class="inlineRow">
+            <input type="text" id="voiceHost" maxlength="255" placeholder="127.0.0.1">
+            <input type="text" id="voicePort" maxlength="10" placeholder="8000" style="max-width:6em">
+          </div>
         </div>
-      </div>
-      <div class="field">
-        <label for="voiceApiKey">API key (SPEAK_API_KEY, optional)</label>
-        <input type="password" id="voiceApiKey" maxlength="255" autocomplete="off" placeholder="empty = server default">
-      </div>
-      <div class="field">
-        <label>Test connection</label>
-        <div class="inlineRow">
-          <button id="voiceTestSttBtn" type="button">Test STT</button>
-          <button id="voiceTestTtsBtn" type="button">Test TTS</button>
-          <span id="voiceTestStatus" class="connStatus"></span>
+        <div class="field">
+          <label for="voiceApiKey">API key (SPEAK_API_KEY, optional)</label>
+          <input type="password" id="voiceApiKey" maxlength="255" autocomplete="off" placeholder="empty = server default">
+        </div>
+        <div class="field">
+          <label>Test connection</label>
+          <div class="inlineRow">
+            <button id="voiceTestSttBtn" type="button">Test STT</button>
+            <button id="voiceTestTtsBtn" type="button">Test TTS</button>
+            <span id="voiceTestStatus" class="connStatus"></span>
+          </div>
         </div>
       </div>
       <div class="actions">
@@ -117,121 +129,148 @@
     </div>
   </div>
 
+  <div id="errorOverlay" class="overlay">
+    <div class="panel">
+      <h2>Error</h2>
+      <div id="errorText"></div>
+      <div class="actions"><button id="errorOk">OK</button></div>
+    </div>
+  </div>
+
 <script>
 "use strict";
+// Behavior ported 1:1 from the chat app: recorder.js, voice.js, ttsDetectionService.js.
 const $ = (id) => document.getElementById(id);
-const statusEl = $("status"), textEl = $("text"), recBtn = $("recBtn"), speakBtn = $("speakBtn");
-const overlay = $("overlay"), burgerMenu = $("burgerMenu");
+const input = $("text"), micBtn = $("micBtn"), speakBtn = $("speakBtn");
 
-// --- status: minimal JSON from our own backend ------------------------------
-async function refreshStatus() {
-  try {
-    const s = await (await fetch("/api/status")).json();
-    if (!s.available) {
-      statusEl.innerHTML = '<span class="err">Speak server not reachable</span>';
-    } else {
-      statusEl.innerHTML =
-        'Speak server <span class="ok">online</span> — STT: ' + (s.stt ? "✓" : "✗") +
-        ", TTS: " + (s.tts ? "✓" : "✗");
-    }
-    recBtn.disabled = !s.stt;
-    speakBtn.disabled = !s.tts;
-  } catch {
-    statusEl.innerHTML = '<span class="err">example backend not reachable</span>';
-  }
-}
-refreshStatus();
+const SPEECH_MODES = ["system", "server", "none"];
+const VOICE_UNAVAILABLE_MSG = "Speech service not available – please check the Speak server.";
+const RECORDING_SUPPRESSED_MSG = "Playback is running – voice input is suppressed during playback.";
+const SYSTEM_UNAVAILABLE_MSG = "System speech service not available in the browser.";
+const SPEECH_UNAVAILABLE_MSG = "Speech service not available.";
 
-// --- burger menu + Speak settings overlay (same fields as the chat app) -----
-$("burgerBtn").onclick = (e) => {
-  e.stopPropagation();
-  burgerMenu.classList.toggle("open");
+const state = {
+  settings: { host: "", port: "", api_key_set: false, speech_mode: "server" },
+  speech: { systemStt: false, systemTts: false, serverStt: false, serverTts: false },
 };
-document.addEventListener("click", (e) => {
-  if (!e.target.closest("#burgerWrap")) burgerMenu.classList.remove("open");
-});
 
-async function openSettings() {
-  burgerMenu.classList.remove("open");
-  try {
-    const s = await (await fetch("/api/settings")).json();
-    $("voiceHost").value = s.host;
-    $("voicePort").value = s.port;
-    const keyInput = $("voiceApiKey");
-    keyInput.value = "";
-    keyInput.dataset.set = s.api_key_set ? "1" : "";
-    keyInput.dataset.touched = "";
-  } catch {}
-  $("voiceTestStatus").textContent = "";
-  overlay.classList.add("open");
-}
-function closeSettings() {
-  overlay.classList.remove("open");
-}
-$("voiceSettingsBtn").onclick = openSettings;
-$("setCancel").onclick = closeSettings;
-overlay.addEventListener("click", (e) => {
-  if (e.target === overlay) closeSettings();
-});
-
-$("setSave").onclick = async () => {
-  const body = { host: $("voiceHost").value.trim(), port: $("voicePort").value.trim() };
-  // api key is write-only: send when entered; empty + touched clears a saved key
-  const keyInput = $("voiceApiKey");
-  if (keyInput.value) body.api_key = keyInput.value;
-  else if (keyInput.dataset.set === "1" && keyInput.dataset.touched === "1") body.api_key = "";
-  const res = await fetch("/api/settings", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+// --- tiny error overlay (chat: confirm.js showError) -------------------------
+function showError(msg) {
+  return new Promise((resolve) => {
+    $("errorText").textContent = msg;
+    $("errorOverlay").classList.add("open");
+    $("errorOk").onclick = () => {
+      $("errorOverlay").classList.remove("open");
+      resolve();
+    };
   });
-  if (!res.ok) {
-    const d = await res.json().catch(() => ({}));
-    alert("Save failed: " + (d.detail || res.status));
-    return;
-  }
-  closeSettings();
-  await refreshStatus();
-};
+}
 
-$("voiceApiKey").addEventListener("input", () => {
-  $("voiceApiKey").dataset.touched = "1";
-});
-
-async function testVoice(component) {
-  const status = $("voiceTestStatus");
-  status.textContent = "testing…";
-  status.className = "connStatus";
+// --- voice.js: API + streaming STT client --------------------------------------
+async function voiceStatus() {
   try {
-    const res = await fetch("/api/voice/test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        host: $("voiceHost").value.trim(),
-        port: $("voicePort").value.trim(),
-        api_key: $("voiceApiKey").value,
-      }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      throw new Error(d.detail || res.status);
-    }
-    const r = await res.json();
-    const ok = component === "stt" ? r.stt : r.tts;
-    status.textContent = component.toUpperCase() + ": " + (ok ? "ready" : r.available ? "not ready" : "unreachable");
-    status.className = "connStatus" + (ok ? " ok" : " err");
-  } catch (err) {
-    status.textContent = component.toUpperCase() + ": " + (err.message || "error");
-    status.className = "connStatus err";
+    return await (await fetch("/api/status")).json();
+  } catch {
+    return { available: false, stt: false, tts: false };
   }
 }
-$("voiceTestSttBtn").onclick = () => testVoice("stt");
-$("voiceTestTtsBtn").onclick = () => testVoice("tts");
 
-// --- record button: mic -> WAV -> POST /api/stt -> text into the area ------
-// Same capture path as the chat app's recorder fallback: AudioContext +
-// ScriptProcessor captures Float32 samples, encoded as PCM16 WAV on stop.
-let rec = null; // { stop() }
+async function transcribeAudio(blob, language) {
+  const fd = new FormData();
+  fd.append("file", blob, "recording.wav");
+  const params = language ? "?language=" + encodeURIComponent(language) : "";
+  const res = await fetch("/api/stt" + params, { method: "POST", body: fd });
+  if (res.status === 503) throw new Error(VOICE_UNAVAILABLE_MSG);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Speech input failed.");
+  const data = await res.json();
+  return data.text || "";
+}
+
+function joinTranscript(final, partial) {
+  if (final && partial) return final + " " + partial;
+  return final || partial || "";
+}
+
+function spliceAtCursor(value, start, end, text) {
+  const v = String(value ?? "");
+  const s = Math.max(0, Math.min(start ?? v.length, v.length));
+  const e = Math.max(s, Math.min(end ?? s, v.length));
+  return { value: v.slice(0, s) + text + v.slice(e), cursor: s + text.length };
+}
+
+// downsample a Float32 audio stream to outputRate via linear interpolation,
+// returns PCM16 chunks (ArrayBuffer) with chunkMs of content
+class Pcm16Streamer {
+  constructor(inputRate, outputRate = 16000, chunkMs = 100) {
+    if (!(inputRate > 0) || !(outputRate > 0)) throw new Error("invalid sample rate");
+    this._step = inputRate / outputRate;
+    this._chunkSize = Math.max(1, Math.round((outputRate * chunkMs) / 1000));
+    this._in = new Float32Array(0);
+    this._next = 0;
+    this._out = [];
+  }
+  push(samples) {
+    if (!samples || !samples.length) return null;
+    const merged = new Float32Array(this._in.length + samples.length);
+    merged.set(this._in, 0);
+    merged.set(samples, this._in.length);
+    this._in = merged;
+    while (this._next < this._in.length - 1) {
+      const i = Math.floor(this._next);
+      const t = this._next - i;
+      const s = this._in[i] * (1 - t) + this._in[i + 1] * t;
+      this._out.push(s < -1 ? -1 : s > 1 ? 1 : s);
+      this._next += this._step;
+    }
+    const drop = Math.floor(this._next) - 1;
+    if (drop > 0) {
+      this._in = this._in.slice(drop);
+      this._next -= drop;
+    }
+    if (this._out.length < this._chunkSize) return null;
+    return this._take(this._chunkSize);
+  }
+  flush() {
+    if (!this._out.length) return null;
+    return this._take(this._out.length);
+  }
+  _take(n) {
+    const pcm = new Int16Array(n);
+    for (let k = 0; k < n; k++) {
+      const s = this._out[k];
+      pcm[k] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    this._out.splice(0, n);
+    return pcm.buffer;
+  }
+}
+
+// WebSocket client for this backend's streaming STT proxy (/api/voice/stt/stream).
+// PCM16 chunks (16 kHz mono) are sent, JSON events (partial/final/done) received.
+function openSttStream({ language, onEvent, onError } = {}) {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const params = language ? "?language=" + encodeURIComponent(language) : "";
+  const ws = new WebSocket(`${scheme}://${location.host}/api/voice/stt/stream${params}`);
+  let settle;
+  const done = new Promise((res) => (settle = res));
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return;
+    let ev;
+    try { ev = JSON.parse(e.data); } catch { return; }
+    if (ev.type === "done") settle(true);
+    else if (ev.type === "error") { onError?.(ev.message || "Speech input failed."); settle(false); }
+    else onEvent?.(ev);
+  };
+  ws.onerror = () => { onError?.(); settle(false); };
+  ws.onclose = () => settle(false);
+  return {
+    get open() { return ws.readyState === WebSocket.OPEN; },
+    send: (data) => { if (ws.readyState === WebSocket.OPEN) ws.send(data); },
+    end: () => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" })); },
+    waitDone: (ms = 10000) => Promise.race([done, new Promise((r) => setTimeout(() => r(false), ms))]),
+    close: () => { try { ws.close(); } catch {} },
+  };
+}
 
 function encodeWav(samples, sampleRate) {
   const buf = new ArrayBuffer(44 + samples.length * 2);
@@ -249,64 +288,519 @@ function encodeWav(samples, sampleRate) {
   return new Blob([v], { type: "audio/wav" });
 }
 
-async function startRecording() {
+// --- ttsDetectionService.js: mode + availability ------------------------------
+function speechMode() {
+  return SPEECH_MODES.includes(state.settings.speech_mode) ? state.settings.speech_mode : "server";
+}
+function systemSttAvailable() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+function systemTtsAvailable() {
+  return "speechSynthesis" in window;
+}
+async function refreshSpeechAvailability() {
+  state.speech.systemStt = systemSttAvailable();
+  state.speech.systemTts = systemTtsAvailable();
+  const s = await voiceStatus();
+  state.speech.serverStt = !!s.stt;
+  state.speech.serverTts = !!s.tts;
+  document.dispatchEvent(new CustomEvent("speak:speech-availability"));
+  return state.speech;
+}
+function speechControlsVisible(mode, kind, speech) {
+  if (mode === "none") return false;
+  if (mode === "system") return kind === "stt" ? !!speech?.systemStt : !!speech?.systemTts;
+  if (mode === "server") return kind === "stt" ? !!speech?.serverStt : !!speech?.serverTts;
+  return false;
+}
+function modeAvailableFor(mode, kind) {
+  return speechControlsVisible(mode, kind, state.speech);
+}
+function effectiveModeFor(kind) {
+  const mode = speechMode();
+  if (mode === "none") return "none";
+  if (modeAvailableFor(mode, kind)) return mode;
+  const other = mode === "system" ? "server" : "system";
+  if (modeAvailableFor(other, kind)) return other;
+  return "none";
+}
+function controlsVisible(kind) {
+  return speechControlsVisible(speechMode(), kind, state.speech);
+}
+async function selectedModeAvailable(kind) {
+  const mode = speechMode();
+  if (mode === "system") return kind === "stt" ? systemSttAvailable() : systemTtsAvailable();
+  if (mode === "server") {
+    const s = await voiceStatus();
+    return kind === "stt" ? !!s.stt : !!s.tts;
+  }
+  return false;
+}
+function mergeTranscript(finalSoFar, results, resultIndex) {
+  let final = finalSoFar || "";
+  let interim = "";
+  for (let i = resultIndex; i < results.length; i++) {
+    const r = results[i];
+    const t = r?.[0]?.transcript || "";
+    if (r?.isFinal) final += t;
+    else interim += t;
+  }
+  return { final, text: final + interim };
+}
+function speechStatusLabel(mode, speech) {
+  if (mode === "none") return { text: "Off", cls: "" };
+  const stt = mode === "system" ? !!speech?.systemStt : !!speech?.serverStt;
+  const tts = mode === "system" ? !!speech?.systemTts : !!speech?.serverTts;
+  if (stt && tts) return { text: "Available", cls: "ok" };
+  if (stt || tts) return { text: stt ? "STT only" : "TTS only", cls: "err" };
+  const other = mode === "system" ? "server" : "system";
+  const otherAvail = other === "system" ? !!(speech?.systemStt && speech?.systemTts) : !!(speech?.serverStt && speech?.serverTts);
+  if (otherAvail) return { text: "Not available – fallback: " + (other === "system" ? "system API" : "server"), cls: "err" };
+  return { text: "Not available", cls: "err" };
+}
+function applyComposerButtons() {
+  micBtn.classList.toggle("u-hidden", !controlsVisible("stt"));
+  speakBtn.classList.toggle("u-hidden", !controlsVisible("tts"));
+}
+
+// --- recorder.js: mic button ---------------------------------------------------
+let active = null; // { rec?, stop({discard}) } – exactly one at a time
+let starting = false;
+let recordingStopper = null;
+function registerRecordingStopper(fn) { recordingStopper = fn; }
+function stopRecordingHook(opts) { if (recordingStopper) recordingStopper(opts); }
+
+function insertAtCursor(text) {
+  if (!text) return;
+  const r = spliceAtCursor(input.value, input.selectionStart, input.selectionEnd, text);
+  input.value = r.value;
+  input.setSelectionRange(r.cursor, r.cursor);
+  input.dispatchEvent(new Event("input"));
+}
+
+function startSystemRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = true;
+  rec.continuous = true;
+  const base = input.value;
+  const cursor = input.selectionStart ?? base.length;
+  let final = "";
+  let discarded = false;
+  rec.onresult = (e) => {
+    const m = mergeTranscript(final, e.results, e.resultIndex);
+    final = m.final;
+    const r2 = spliceAtCursor(base, cursor, cursor, m.text);
+    input.value = r2.value;
+    input.dispatchEvent(new Event("input"));
+  };
+  const release = () => {
+    if (active?.rec === rec) {
+      active = null;
+      micBtn.classList.remove("on");
+    }
+  };
+  rec.onend = () => {
+    release();
+    if (final && !discarded) {
+      const r2 = spliceAtCursor(base, cursor, cursor, final);
+      input.value = r2.value;
+      input.setSelectionRange(r2.cursor, r2.cursor);
+      input.dispatchEvent(new Event("input"));
+    }
+    input.focus();
+  };
+  rec.onerror = release;
+  rec.start();
+  return {
+    rec,
+    stop: ({ discard = false } = {}) => {
+      discarded = discard;
+      try { rec.stop(); } catch {}
+    },
+  };
+}
+
+async function startWavRecorder() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const Ctx = window.AudioContext || window.webkitAudioContext;
   const ctx = new Ctx();
+  const sampleRate = ctx.sampleRate;
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
   const chunks = [];
-  proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-  src.connect(proc); proc.connect(ctx.destination);
-  rec = {
-    stop: async () => {
-      src.disconnect(); proc.disconnect();
+  let stopped = false;
+  const base = input.value;
+  const cursor = input.selectionStart ?? base.length;
+  let finalText = "";
+  let partialText = "";
+  let rendered = false;
+  let stt = null;
+  let streamer = null;
+  let streamBroken = false;
+  const pending = [];
+  const render = (text) => {
+    const r = spliceAtCursor(base, cursor, cursor, text);
+    input.value = r.value;
+    input.setSelectionRange(r.cursor, r.cursor);
+    input.dispatchEvent(new Event("input"));
+  };
+  try {
+    streamer = new Pcm16Streamer(sampleRate, 16000, 100);
+    stt = openSttStream({
+      onEvent: (ev) => {
+        if (ev.type === "partial") partialText = ev.text || "";
+        else if (ev.type === "final") {
+          finalText = joinTranscript(finalText, ev.text);
+          partialText = "";
+        } else return;
+        const text = joinTranscript(finalText, partialText);
+        if (!text) return;
+        rendered = true;
+        render(text);
+      },
+      onError: () => { streamBroken = true; },
+    });
+  } catch {
+    streamBroken = true;
+  }
+  proc.onaudioprocess = (e) => {
+    if (stopped) return;
+    const data = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(data);
+    if (!streamer) return;
+    const pcm = streamer.push(data);
+    if (!pcm) return;
+    if (stt?.open) {
+      for (const p of pending.splice(0)) stt.send(p);
+      stt.send(pcm);
+    } else if (stt && !streamBroken) {
+      pending.push(pcm);
+    }
+  };
+  src.connect(proc);
+  proc.connect(gain);
+  gain.connect(ctx.destination);
+  return {
+    stop: async ({ discard = false } = {}) => {
+      stopped = true;
+      if (discard) chunks.length = 0;
+      try { src.disconnect(); proc.disconnect(); gain.disconnect(); } catch {}
       stream.getTracks().forEach((t) => t.stop());
       await ctx.close().catch(() => {});
+      if (discard) { stt?.close(); return; }
       const n = chunks.reduce((a, c) => a + c.length, 0);
-      if (!n) return;
+      if (!n) { stt?.close(); return; }
+      if (stt && !streamBroken) {
+        try {
+          const rest = streamer.flush();
+          if (rest) stt.send(rest);
+          stt.end();
+          await stt.waitDone(10000);
+        } catch {}
+        stt.close();
+        if (finalText) render(finalText);
+        input.focus();
+        return;
+      }
+      // fallback without streaming: post the complete recording as WAV
+      stt?.close();
       const samples = new Float32Array(n);
       let off = 0;
       for (const c of chunks) { samples.set(c, off); off += c.length; }
-      const fd = new FormData();
-      fd.append("file", encodeWav(samples, ctx.sampleRate), "recording.wav");
-      const res = await fetch("/api/stt", { method: "POST", body: fd });
-      if (!res.ok) { alert("STT failed: " + (await res.json()).detail); return; }
-      const data = await res.json();
-      if (data.text) textEl.value = textEl.value ? textEl.value + " " + data.text : data.text;
+      try {
+        const text = await transcribeAudio(encodeWav(samples, sampleRate));
+        if (text) {
+          if (rendered) render(text);
+          else insertAtCursor(text);
+        }
+        input.focus();
+      } catch (err) {
+        await showError(err.message || "Speech input failed.");
+      }
     },
   };
-  recBtn.classList.add("on");
-  recBtn.textContent = "⏹ Stop";
 }
 
-recBtn.onclick = async () => {
-  if (rec) {
-    const r = rec; rec = null;
-    recBtn.classList.remove("on");
-    recBtn.textContent = "🎤 Record";
-    await r.stop();
-  } else {
-    try { await startRecording(); }
-    catch { alert("Microphone not available."); }
+function stopRecording({ discard = false } = {}) {
+  const a = active;
+  if (!a) return;
+  active = null;
+  micBtn.classList.remove("on");
+  a.stop({ discard });
+}
+registerRecordingStopper(stopRecording);
+
+async function onMicClick() {
+  const mode = effectiveModeFor("stt");
+  if (mode === "none" || !controlsVisible("stt")) {
+    await showError(SPEECH_UNAVAILABLE_MSG);
+    return;
   }
+  if (active) {
+    stopRecording();
+    return;
+  }
+  if (isSpeaking()) {
+    await showError(RECORDING_SUPPRESSED_MSG);
+    return;
+  }
+  if (starting) return;
+  starting = true;
+  try {
+    if (mode === "system") {
+      if (!(await selectedModeAvailable("stt"))) {
+        await showError(SYSTEM_UNAVAILABLE_MSG);
+        return;
+      }
+      active = startSystemRecognition();
+      micBtn.classList.add("on");
+      return;
+    }
+    if (!(await selectedModeAvailable("stt"))) {
+      await showError(VOICE_UNAVAILABLE_MSG);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      await showError("Microphone not available in the browser.");
+      return;
+    }
+    try {
+      active = await startWavRecorder();
+    } catch {
+      active = null;
+      await showError("Microphone not available.");
+      return;
+    }
+    micBtn.classList.add("on");
+  } finally {
+    starting = false;
+  }
+}
+micBtn.onclick = () => onMicClick();
+
+// --- ttsDetectionService.js: speaker button ------------------------------------
+let activeAudio = null;
+let systemSpeaking = false;
+function isSpeaking() {
+  return !!activeAudio || systemSpeaking;
+}
+function stopSpeech() {
+  if (activeAudio) {
+    activeAudio.__stopped = true;
+    activeAudio.pause();
+    activeAudio = null;
+  }
+  if (systemSpeaking) {
+    systemSpeaking = false;
+    try { speechSynthesis.cancel(); } catch {}
+  }
+  speakBtn.classList.remove("on");
+}
+
+async function speak(text, btn, { onError } = {}) {
+  const mode = effectiveModeFor("tts");
+  if (mode === "none" || !controlsVisible("tts")) {
+    await onError?.(SPEECH_UNAVAILABLE_MSG);
+    return;
+  }
+  if (!(await selectedModeAvailable("tts"))) {
+    await onError?.(mode === "system" ? SYSTEM_UNAVAILABLE_MSG : VOICE_UNAVAILABLE_MSG);
+    return;
+  }
+  stopRecordingHook({ discard: true }); // playback wins over STT
+  if (mode === "system") {
+    const u = new SpeechSynthesisUtterance(text || "");
+    u.lang = "en-US";
+    systemSpeaking = true;
+    const done = () => {
+      systemSpeaking = false;
+      btn?.classList.remove("on");
+    };
+    u.onend = done;
+    u.onerror = done;
+    btn?.classList.add("on");
+    speechSynthesis.speak(u);
+    return;
+  }
+  const audio = new Audio();
+  activeAudio = audio;
+  btn?.classList.add("on");
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (res.status === 503) throw new Error(VOICE_UNAVAILABLE_MSG);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Read-aloud failed.");
+    if (activeAudio !== audio) return; // stopped via stopSpeech() meanwhile
+    audio.src = URL.createObjectURL(await res.blob());
+    audio.onended = () => {
+      btn?.classList.remove("on");
+      if (activeAudio === audio) activeAudio = null;
+    };
+    audio.onerror = audio.onended;
+    await audio.play();
+  } catch (err) {
+    if (audio.__stopped) return;
+    if (activeAudio === audio) activeAudio = null;
+    btn?.classList.remove("on");
+    await onError?.(err.message || "Read-aloud failed.");
+  }
+}
+
+speakBtn.onclick = async () => {
+  if (isSpeaking()) {
+    stopSpeech();
+    return;
+  }
+  await speak(input.value || "", speakBtn, { onError: (msg) => showError(msg) });
 };
 
-// --- speaker button: text -> POST /api/tts -> play the returned WAV --------
-let audio = null;
-speakBtn.onclick = async () => {
-  if (audio) { audio.pause(); audio = null; speakBtn.classList.remove("on"); return; }
-  const res = await fetch("/api/tts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: textEl.value }),
-  });
-  if (!res.ok) { alert("TTS failed: " + (await res.json()).detail); return; }
-  audio = new Audio(URL.createObjectURL(await res.blob()));
-  audio.onended = audio.onerror = () => { audio = null; speakBtn.classList.remove("on"); };
-  speakBtn.classList.add("on");
-  await audio.play();
+// --- burger menu + settings overlay (chat: settings.js voice tab) -------------
+const burgerMenu = $("burgerMenu"), settingsOverlay = $("settingsOverlay");
+$("burgerBtn").onclick = (e) => {
+  e.stopPropagation();
+  burgerMenu.classList.toggle("open");
 };
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#burgerWrap")) burgerMenu.classList.remove("open");
+});
+
+function selectedSpeechMode() {
+  const r = document.querySelector('input[name="speechMode"]:checked');
+  return r && SPEECH_MODES.includes(r.value) ? r.value : "server";
+}
+function syncSpeechModeRadios() {
+  document.querySelectorAll('input[name="speechMode"]').forEach((r) => {
+    r.checked = r.value === speechMode();
+  });
+}
+function syncVoiceServerFields() {
+  $("voiceServerFields").style.display = selectedSpeechMode() === "server" ? "" : "none";
+}
+function updateSpeechStatus() {
+  const label = speechStatusLabel(speechMode(), state.speech);
+  const el = $("speechStatus");
+  el.textContent = label.text;
+  el.className = "connStatus" + (label.cls ? " " + label.cls : "");
+}
+
+async function openSettings() {
+  burgerMenu.classList.remove("open");
+  try {
+    state.settings = { ...state.settings, ...(await (await fetch("/api/settings")).json()) };
+  } catch {}
+  syncSpeechModeRadios();
+  const keyInput = $("voiceApiKey");
+  keyInput.value = "";
+  keyInput.dataset.set = state.settings.api_key_set ? "1" : "";
+  keyInput.dataset.touched = "";
+  $("voiceHost").value = state.settings.host || "";
+  $("voicePort").value = state.settings.port || "";
+  syncVoiceServerFields();
+  $("voiceTestStatus").textContent = "";
+  updateSpeechStatus();
+  settingsOverlay.classList.add("open");
+}
+function closeSettings() {
+  settingsOverlay.classList.remove("open");
+}
+$("voiceSettingsBtn").onclick = openSettings;
+$("setCancel").onclick = closeSettings;
+settingsOverlay.addEventListener("click", (e) => {
+  if (e.target === settingsOverlay) closeSettings();
+});
+document.querySelectorAll('input[name="speechMode"]').forEach((r) => {
+  r.addEventListener("change", () => {
+    updateSpeechStatus();
+    syncVoiceServerFields();
+  });
+});
+$("voiceApiKey").addEventListener("input", () => {
+  $("voiceApiKey").dataset.touched = "1";
+});
+
+$("setSave").onclick = async () => {
+  const body = {
+    host: $("voiceHost").value.trim(),
+    port: $("voicePort").value.trim(),
+    speech_mode: selectedSpeechMode(),
+  };
+  // api key is write-only: send when entered; empty + touched clears a saved key
+  const keyInput = $("voiceApiKey");
+  if (keyInput.value) body.api_key = keyInput.value;
+  else if (keyInput.dataset.set === "1" && keyInput.dataset.touched === "1") body.api_key = "";
+  const res = await fetch("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    await showError("Save failed: " + (d.detail || res.status));
+    return;
+  }
+  state.settings = { ...state.settings, ...(await res.json()) };
+  closeSettings();
+  await refreshSpeechAvailability();
+};
+
+async function testVoice(component) {
+  const status = $("voiceTestStatus");
+  const host = $("voiceHost").value.trim() || state.settings.host || "127.0.0.1";
+  const port = $("voicePort").value.trim() || state.settings.port || "8000";
+  status.textContent = "testing…";
+  status.className = "connStatus";
+  try {
+    const res = await fetch("/api/voice/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, port, api_key: $("voiceApiKey").value }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.detail || res.status);
+    }
+    const r = await res.json();
+    const ok = component === "stt" ? r.stt : r.tts;
+    status.textContent = component.toUpperCase() + ": " + (ok ? "ready" : r.available ? "not ready" : "unreachable");
+    status.className = "connStatus" + (ok ? " ok" : " err");
+  } catch (err) {
+    status.textContent = component.toUpperCase() + ": " + (err.message || "error");
+    status.className = "connStatus err";
+  }
+}
+$("voiceTestSttBtn").onclick = () => testVoice("stt");
+$("voiceTestTtsBtn").onclick = () => testVoice("tts");
+
+// --- bootstrap ------------------------------------------------------------------
+async function refreshStatusLine() {
+  const s = await voiceStatus();
+  const el = $("status");
+  if (!s.available) {
+    el.innerHTML = '<span class="err">Speak server not reachable</span>';
+  } else {
+    el.innerHTML =
+      'Speak server <span class="ok">online</span> — STT: ' + (s.stt ? "✓" : "✗") +
+      ", TTS: " + (s.tts ? "✓" : "✗");
+  }
+}
+document.addEventListener("speak:speech-availability", () => {
+  applyComposerButtons();
+  refreshStatusLine();
+});
+
+(async () => {
+  try {
+    state.settings = { ...state.settings, ...(await (await fetch("/api/settings")).json()) };
+  } catch {}
+  await refreshSpeechAvailability();
+})();
 </script>
 </body>
 </html>
