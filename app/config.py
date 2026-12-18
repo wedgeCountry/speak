@@ -81,7 +81,7 @@ class Settings:
     vad_threshold: float = 0.5
     min_speech_ms: int = 250
     silence_ms: int = 800
-    max_segment_ms: int = 0  # cap continuous speech segments (0 = off); helps diarization on fast exchanges
+    max_segment_ms: int = 60000  # cap continuous speech segments (0 = off); bounds per-segment memory (~2 MB at 60 s)
     speech_pad_ms: int = 300
     vad_filter_min_silence_ms: int = 800
     partial_every_ms: int = 2000
@@ -126,7 +126,7 @@ class Settings:
             vad_threshold=_env_float("VAD_THRESHOLD", "0.5"),
             min_speech_ms=_env_int("MIN_SPEECH_MS", "250"),
             silence_ms=_env_int("SILENCE_MS", "800"),
-            max_segment_ms=_env_int("MAX_SEGMENT_MS", "0"),
+            max_segment_ms=_env_int("MAX_SEGMENT_MS", "60000"),
             speech_pad_ms=_env_int("SPEECH_PAD_MS", "300"),
             vad_filter_min_silence_ms=_env_int("VAD_FILTER_MIN_SILENCE_MS", "800"),
             partial_every_ms=_env_int("PARTIAL_EVERY_MS", "2000"),
