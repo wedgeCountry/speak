@@ -1,11 +1,12 @@
-"""Regression test: real Speak server vs. committed ground-truth transcript.
+"""Regression tests: real Speak server vs. committed ground-truth transcript.
 
 The ground truth `tests/static/interview_transcript.json` is a diarized
 transcript of `tests/static/samples/Interview.mp4` (two interview partners).
-This test boots the real server (uvicorn subprocess, real Whisper STT, real
-Silero VAD, real speaker diarization), streams the MP4's audio through
-`WS /v1/stt/stream?diarize=true`, saves the server's transcription to
-`tests/static/interview_server_transcript.json`, and compares the two.
+The tests boot the real server (uvicorn subprocess, real Whisper STT, real
+Silero VAD, real speaker diarization), stream the MP4's audio through
+`WS /v1/stt/stream?diarize=true` — once as fast as possible, once paced like
+a live feed — save the server's transcription to JSON, and compare it with
+the ground truth.
 """
 
 import json
@@ -29,6 +30,10 @@ SERVER_OUT = STATIC / "interview_server_transcript.json"
 
 SR = 16000
 CHUNK_BYTES = 32000  # 1 s of PCM16 mono
+CHUNK_SECONDS = CHUNK_BYTES / (2 * SR)
+# paced streaming sends each 1 s chunk after CHUNK_SECONDS / PACE seconds of
+# wall time (PACE=4 -> 4x realtime, keeping the 6.5 min file testable)
+PACE = 4.0
 
 
 def normalize(text):
@@ -137,23 +142,26 @@ def _canonical(labels):
     return out
 
 
-def test_interview_server_matches_ground_truth(speak_server, interview_pcm):
+def _stream_session(base, pcm, language, pace=None):
+    """Stream PCM16 through WS /v1/stt/stream and return all events.
+
+    pace=None sends everything as fast as possible; otherwise each 1 s chunk
+    is sent after CHUNK_SECONDS / pace seconds of wall time, like a live feed.
+    """
     import asyncio
 
-    import httpx
     import websockets
 
-    ground_truth = json.loads(GROUND_TRUTH.read_text())
-    language = ground_truth["language"]
-
-    async def run_session():
-        uri = f"{speak_server.replace('http', 'ws')}/v1/stt/stream?language={language}&diarize=true"
+    async def run():
+        uri = f"{base.replace('http', 'ws')}/v1/stt/stream?language={language}&diarize=true"
         events = []
         # no keepalive: the server blocks its event loop while transcribing a
         # segment, so a ping would time out and kill the session
         async with websockets.connect(uri, max_size=None, ping_interval=None) as ws:
-            for i in range(0, len(interview_pcm), CHUNK_BYTES):
-                await ws.send(interview_pcm[i : i + CHUNK_BYTES])
+            for i in range(0, len(pcm), CHUNK_BYTES):
+                await ws.send(pcm[i : i + CHUNK_BYTES])
+                if pace:
+                    await asyncio.sleep(CHUNK_SECONDS / pace)
             await ws.send(json.dumps({"type": "end"}))
             while True:
                 event = json.loads(await ws.recv())
@@ -162,17 +170,20 @@ def test_interview_server_matches_ground_truth(speak_server, interview_pcm):
                     break
         return events
 
-    events = asyncio.run(run_session())
+    return asyncio.run(run())
 
+
+def _check_against_ground_truth(events, out_path):
+    ground_truth = json.loads(GROUND_TRUTH.read_text())
     finals = [e for e in events if e["type"] == "final" and e.get("text")]
     speakers_event = next(e for e in events if e["type"] == "speakers")
     server_transcript = {
         "file": ground_truth["file"],
-        "language": language,
+        "language": ground_truth["language"],
         "speakers": speakers_event["speakers"],
         "segments": [{"speaker": e.get("speaker"), "text": e["text"]} for e in finals],
     }
-    SERVER_OUT.write_text(json.dumps(server_transcript, indent=2, ensure_ascii=False) + "\n")
+    out_path.write_text(json.dumps(server_transcript, indent=2, ensure_ascii=False) + "\n")
 
     # --- comparison against the ground truth ---
     gt_segments = [s for s in ground_truth["segments"] if s["text"].strip()]
@@ -198,3 +209,16 @@ def test_interview_server_matches_ground_truth(speak_server, interview_pcm):
         gt_sp = normalize(" ".join(s["text"] for s, l in zip(gt_segments, gt_speakers) if l == canonical))
         sv_sp = normalize(" ".join(s["text"] for s, l in zip(server_transcript["segments"], server_speakers) if l == canonical))
         assert sv_sp == gt_sp, f"per-speaker text differs for {canonical}"
+
+
+def test_interview_server_matches_ground_truth(speak_server, interview_pcm):
+    language = json.loads(GROUND_TRUTH.read_text())["language"]
+    events = _stream_session(speak_server, interview_pcm, language)
+    _check_against_ground_truth(events, SERVER_OUT)
+
+
+def test_interview_server_matches_ground_truth_paced_streaming(speak_server, interview_pcm):
+    """Same comparison, but the MP4 audio is fed at a live-feed pace."""
+    language = json.loads(GROUND_TRUTH.read_text())["language"]
+    events = _stream_session(speak_server, interview_pcm, language, pace=PACE)
+    _check_against_ground_truth(events, STATIC / "interview_server_transcript_paced.json")
