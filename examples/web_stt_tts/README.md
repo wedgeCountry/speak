@@ -60,6 +60,19 @@ The streaming TTS counterpart (`WS /v1/tts/stream`, see
 [docs/AGENTS.md](../../docs/AGENTS.md)) is left out on purpose to keep the
 example's design minimal; the chat app shows how to use it.
 
+## Files
+
+| File | Role |
+|---|---|
+| `main.py` | the whole backend: serves the page, the JSON/WS bridge endpoints, proxies STT/TTS to the Speak server |
+| `index.html` | markup + CSS only, loads the client module |
+| `bridge.js` | browser ↔ example-backend bridge: `voiceStatus`, `transcribeAudio`, `openSttStream`, settings get/save, voice test |
+| `menu.js` | burger menu + Speak settings overlay (speech mode, host/port, API key, connection test) |
+| `client.ts` | main client: speech-mode/availability logic, microphone button (recorder), speaker button (TTS) — ported 1:1 from the chat app |
+
+`client.ts` is written in plain-JS syntax (valid TypeScript) and served as
+`text/javascript`, so the example runs without a build step.
+
 ## Run
 
 ```bash

@@ -14,7 +14,7 @@ Speak server happens here in Python:
 
 Endpoints of this example app (the "JSON bridge"):
 
-    GET  /                    the page (index.html)
+    GET  /                    the page (index.html, loads bridge.js / menu.js / client.ts)
     GET  /api/status          {"available", "stt", "tts"} from Speak /health + /ready
     POST /api/stt             multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
     WS   /api/voice/stt/stream  binary PCM16 chunks + {"type":"end"} -> JSON events (Speak /v1/stt/stream)
@@ -159,6 +159,15 @@ async def _probe(base: str, headers: dict[str, str]) -> dict:
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+# page assets; client.ts is plain-JS-syntax TypeScript served as text/javascript
+# so the example runs without a build step
+@app.get("/{asset}", include_in_schema=False)
+async def page_asset(asset: str) -> FileResponse:
+    if asset in ("bridge.js", "menu.js", "client.ts"):
+        return FileResponse(STATIC_DIR / asset, media_type="text/javascript")
+    raise HTTPException(status_code=404)
 
 
 @app.get("/api/status")
