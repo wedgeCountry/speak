@@ -1,0 +1,37 @@
+{
+  "file": "samples/politik_de.wav",
+  "duration_s": 129.21,
+  "language": "de",
+  "speakers": [
+    "Speaker 1"
+  ],
+  "segments": [
+    {
+      "speaker": "Speaker 1",
+      "start": 0.0,
+      "end": 51.296,
+      "text": "Das heißt, inhaltlich sind sie möglicherweise gar nicht mehr tief genug drin und begründen nur noch etwas, was der Staat vorher ihnen vorgegeben hat, das ist im Moment die tatsächliche Lage. Ja, das ist höchst interessant. Also wir haben letztes Mal schon grundlegend über so eine Open Source KI gesprochen, jetzt auch nochmal in Kontrast oder in Verbindung natürlich mit diesem öffentlichen Gedächtnis und Dost meine ich jetzt auch noch viel darüber nachgedacht, dass ihr mich deiner aktuelle Perspektive auch drauf und wenn wir jetzt erstmal nur auf die Situation schauen würde, dass die Politik zu der Wirklichkeit zurückholen und sowas einführen, was es hier gerade beschrieben macht, macht es das regieren mit Fiktionen, bei Dank des Adams zu bleiben erst perfekt und du hast auch so ein Gedankexperiment des Realitäts-TÜV nochmal mehr erläutern, was sind deine Aktuellen dazu?"
+    },
+    {
+      "speaker": "Speaker 1",
+      "start": 51.296,
+      "end": 52.128,
+      "text": ""
+    },
+    {
+      "speaker": "Speaker 1",
+      "start": 52.128,
+      "end": 117.312,
+      "text": "die, wenn sie eingehalten werden, auch alle ganz gut sind. Ja, es gibt ja zu allen Entscheidungen der Regierung, gibt es ja eine sogenannte Gerichtsinstanz, die das überprüfen könnte. Und insofern hat wir ja eigentlich alles, was wir brauchen. Allerdings, wenn man das moralisiert und moralisch auflädt, dann würde an der Stelle tatsächlich ein Realität zu mir, denn der Realität, der kann sich eben auf die Werte, die wir haben, natürlich auch erweitern lassen. Wir haben ja Werte wie Würde, wie Meinungsfreiheit und all diese Dinge, die sind ja da, und das sind ja, ist ja in diesem Fall in Deutschland und soll des Staates im Grunde eingerichtet sind, schnaben. Die Werte, die versteht sogar, die KI, die weiß die KI auch. Also wenn man die KI fragt, lohnt sich das alles nicht zu machen, kann man das machen und ist sozusagen die Würde nicht etwas Wicht, zum Beispiel Besuchsverbot, überallt."
+    },
+    {
+      "speaker": "Speaker 1",
+      "start": 117.312,
+      "end": 127.296,
+      "text": "Und da würde KI ganz klar sagen, ne, es muss schon so sein, dass genau geklärt ist, in welcher Art und Weise die Menschen überhaupt..."
+    }
+  ],
+  "roles": {
+    "Speaker 1": "speaker (monologue)"
+  }
+}
