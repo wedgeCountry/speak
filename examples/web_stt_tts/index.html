@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speak web example — STT + TTS</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 16px/1.5 system-ui, sans-serif;
+    max-width: 34rem; margin: 2rem auto; padding: 0 1rem;
+    display: flex; flex-direction: column; gap: 1rem;
+  }
+  h1 { font-size: 1.25rem; margin: 0; }
+  #status { font-size: 0.85rem; opacity: 0.8; }
+  #status .ok { color: #2e7d32; }
+  #status .err { color: #c62828; }
+  textarea {
+    width: 100%; min-height: 8rem; box-sizing: border-box;
+    font: inherit; padding: 0.6rem; border-radius: 0.5rem;
+  }
+  .row { display: flex; gap: 0.75rem; }
+  button {
+    font: inherit; padding: 0.6rem 1.2rem; border-radius: 0.5rem;
+    border: 1px solid currentColor; background: none; cursor: pointer;
+  }
+  button.on { background: #c62828; color: #fff; border-color: #c62828; }
+  #speakBtn.on { background: #1565c0; border-color: #1565c0; }
+  button:disabled { opacity: 0.4; cursor: default; }
+</style>
+</head>
+<body>
+  <h1>Speak web example</h1>
+  <div id="status">checking Speak server…</div>
+  <textarea id="text" placeholder="Type here, or record with the microphone button…"></textarea>
+  <div class="row">
+    <button id="recBtn" title="Record (speech-to-text)">🎤 Record</button>
+    <button id="speakBtn" title="Speak (text-to-speech)">🔊 Speak</button>
+  </div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status"), textEl = $("text"), recBtn = $("recBtn"), speakBtn = $("speakBtn");
+
+// --- status: minimal JSON from our own backend ------------------------------
+async function refreshStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    if (!s.available) {
+      statusEl.innerHTML = '<span class="err">Speak server not reachable</span>';
+    } else {
+      statusEl.innerHTML =
+        'Speak server <span class="ok">online</span> — STT: ' + (s.stt ? "✓" : "✗") +
+        ", TTS: " + (s.tts ? "✓" : "✗");
+    }
+    recBtn.disabled = !s.stt;
+    speakBtn.disabled = !s.tts;
+  } catch {
+    statusEl.innerHTML = '<span class="err">example backend not reachable</span>';
+  }
+}
+refreshStatus();
+
+// --- record button: mic -> WAV -> POST /api/stt -> text into the area ------
+// Same capture path as the chat app's recorder fallback: AudioContext +
+// ScriptProcessor captures Float32 samples, encoded as PCM16 WAV on stop.
+let rec = null; // { ctx, src, proc, chunks, stop() }
+
+function encodeWav(samples, sampleRate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); ws(8, "WAVE");
+  ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0, o = 44; i < samples.length; i++, o += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([v], { type: "audio/wav" });
+}
+
+async function startRecording() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(proc); proc.connect(ctx.destination);
+  rec = {
+    stop: async () => {
+      src.disconnect(); proc.disconnect();
+      stream.getTracks().forEach((t) => t.stop());
+      await ctx.close().catch(() => {});
+      const n = chunks.reduce((a, c) => a + c.length, 0);
+      if (!n) return;
+      const samples = new Float32Array(n);
+      let off = 0;
+      for (const c of chunks) { samples.set(c, off); off += c.length; }
+      const fd = new FormData();
+      fd.append("file", encodeWav(samples, ctx.sampleRate), "recording.wav");
+      const res = await fetch("/api/stt", { method: "POST", body: fd });
+      if (!res.ok) { alert("STT failed: " + (await res.json()).detail); return; }
+      const data = await res.json();
+      if (data.text) textEl.value = textEl.value ? textEl.value + " " + data.text : data.text;
+    },
+  };
+  recBtn.classList.add("on");
+  recBtn.textContent = "⏹ Stop";
+}
+
+recBtn.onclick = async () => {
+  if (rec) {
+    const r = rec; rec = null;
+    recBtn.classList.remove("on");
+    recBtn.textContent = "🎤 Record";
+    await r.stop();
+  } else {
+    try { await startRecording(); }
+    catch { alert("Microphone not available."); }
+  }
+};
+
+// --- speaker button: text -> POST /api/tts -> play the returned WAV --------
+let audio = null;
+speakBtn.onclick = async () => {
+  if (audio) { audio.pause(); audio = null; speakBtn.classList.remove("on"); return; }
+  const res = await fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: textEl.value }),
+  });
+  if (!res.ok) { alert("TTS failed: " + (await res.json()).detail); return; }
+  audio = new Audio(URL.createObjectURL(await res.blob()));
+  audio.onended = audio.onerror = () => { audio = null; speakBtn.classList.remove("on"); };
+  speakBtn.classList.add("on");
+  await audio.play();
+};
+</script>
+</body>
+</html>
