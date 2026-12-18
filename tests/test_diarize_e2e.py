@@ -14,6 +14,7 @@ import wave
 
 import numpy as np
 
+from app.config import Settings
 from conftest import FRAME, SR, PatternVAD, make_client
 
 # (speaker, seconds) turns of the synthetic conversation
@@ -178,3 +179,22 @@ def test_e2e_diarization_debug_logging(caplog):
     assert "diarization on" in text  # endpoint-level
     assert "diarize: seg" in text and "Speaker 1" in text  # per-segment decision
     assert "stt final: speaker=" in text  # per-final assignment
+
+
+def test_e2e_fast_speaker_exchange_without_pauses():
+    """User scenario: speakers exchange sentences with no pauses. With
+    MAX_SEGMENT_MS the continuous speech is split, so each speaker still gets
+    their own label."""
+    turns = [("A", 2.0), ("B", 2.0), ("A", 2.0)]  # back-to-back, no pauses
+    audio = np.concatenate([_voice(s, d, seed=2000 + i) for i, (s, d) in enumerate(turns)])
+    pattern = [True] * int(round(audio.size / FRAME))  # VAD sees continuous speech
+    client = make_client(
+        vad_factory=lambda: PatternVAD(pattern),
+        settings=Settings(max_segment_ms=2000),
+        speaker_factory=lambda: FrequencyEmbedder(),
+    )
+    with client.websocket_connect("/v1/stt/stream?diarize=true") as ws:
+        events = _collect_stream_events(ws, audio)
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) == 3  # split by the cap, no content loss
+    assert [e["speaker"] for e in finals] == ["Speaker 1", "Speaker 2", "Speaker 1"]

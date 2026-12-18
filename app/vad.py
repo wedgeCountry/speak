@@ -53,6 +53,7 @@ class Endpointing:
         min_speech_ms: int = 250,
         silence_ms: int = 800,
         speech_pad_ms: int = 300,
+        max_segment_ms: int = 0,
     ):
         self.vad = vad
         self.sr = sample_rate
@@ -60,6 +61,7 @@ class Endpointing:
         self.min_speech = int(round(sample_rate * min_speech_ms / 1000))
         self.silence = int(round(sample_rate * silence_ms / 1000))
         self.pad = int(round(sample_rate * speech_pad_ms / 1000))
+        self.max_segment = int(round(sample_rate * max_segment_ms / 1000))  # 0 = no cap
         self._pre: deque = deque(maxlen=max(1, self.pad // self.frame))
         self._seg: list[np.ndarray] = []
         self._rem = np.zeros(0, dtype=np.float32)
@@ -88,6 +90,10 @@ class Endpointing:
                 self._speech_run += frame.size
                 self._silence_run = 0
                 self._seg.append(frame)
+                if self.max_segment > 0 and self._speech_run >= self.max_segment:
+                    # no pause in sight (fast speaker exchange): split the segment
+                    # at the cap so diarization still gets per-speaker chunks
+                    finalized.extend(self._close_segment())
             elif self._in_speech:
                 self._silence_run += frame.size
                 self._seg.append(frame)

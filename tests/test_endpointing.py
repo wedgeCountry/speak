@@ -61,3 +61,19 @@ def test_two_segments_in_one_push():
     ep = make_ep(pattern)
     out = ep.push(frames(pattern))
     assert len(out) == 2
+
+
+def test_max_segment_splits_continuous_speech():
+    # 3 s of uninterrupted speech (no pause at all), cap at 1 s -> 3 segments
+    pattern = [True] * 94  # ~3 s
+    ep = make_ep(pattern, max_segment_ms=1000)
+    out = ep.push(frames(pattern)) + ep.flush()
+    assert len(out) == 3
+    assert all(0.9 * SR <= s.size <= 1.2 * SR for s in out)
+
+
+def test_max_segment_zero_keeps_single_segment():
+    pattern = [True] * 94
+    ep = make_ep(pattern, max_segment_ms=0)
+    out = ep.push(frames(pattern)) + ep.flush()
+    assert len(out) == 1

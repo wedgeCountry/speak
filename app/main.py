@@ -173,6 +173,7 @@ def create_app(
             sample_rate=settings.sample_rate,
             min_speech_ms=settings.min_speech_ms,
             silence_ms=settings.silence_ms,
+            max_segment_ms=settings.max_segment_ms,
             speech_pad_ms=settings.speech_pad_ms,
         )
         segments = endpointing.push(x) + endpointing.flush()
@@ -219,6 +220,7 @@ def create_app(
             sample_rate=settings.sample_rate,
             min_speech_ms=settings.min_speech_ms,
             silence_ms=settings.silence_ms,
+            max_segment_ms=settings.max_segment_ms,
             speech_pad_ms=settings.speech_pad_ms,
         )
         speaker = _load_speaker(app)
@@ -396,6 +398,7 @@ def create_app(
                             sample_rate=settings.sample_rate,
                             min_speech_ms=settings.min_speech_ms,
                             silence_ms=settings.silence_ms,
+                            max_segment_ms=settings.max_segment_ms,
                             speech_pad_ms=settings.speech_pad_ms,
                         ),
                         language=_resolve_stt_language(None, settings.stt_language),
