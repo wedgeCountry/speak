@@ -60,15 +60,14 @@
   .field > label { font-size: 0.85rem; opacity: 0.85; }
   .inlineRow { display: flex; gap: 0.5rem; align-items: center; }
   .inlineRow input { flex: 1; }
-  .checkRow { display: flex; gap: 0.4rem; align-items: center; font-size: 0.9rem; }
-  .field input[type="text"], .field input[type="password"] {
+  .field input[type="text"] {
     font: inherit; padding: 0.45rem 0.6rem; border-radius: 0.4rem;
     border: 1px solid currentColor; background: transparent; color: inherit;
   }
-  .field input[type="password"] { width: 100%; box-sizing: border-box; }
   .connStatus { font-size: 0.85rem; }
   .connStatus.ok { color: #2e7d32; }
   .connStatus.err { color: #c62828; }
+  .hint { font-size: 0.8rem; opacity: 0.75; }
   .actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
   #errorText { white-space: pre-wrap; }
 </style>
@@ -93,33 +92,24 @@
 
   <div id="settingsOverlay" class="overlay">
     <div class="panel">
-      <h2>Speak</h2>
+      <h2>Speak server</h2>
       <div class="field">
-        <label>Speech (STT/TTS)</label>
-        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechSystem" value="system"> System API (browser)</label>
-        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechServer" value="server"> Server (Speak)</label>
-        <label class="checkRow"><input type="radio" name="speechMode" id="setSpeechNone" value="none"> Off</label>
-        <span id="speechStatus" class="connStatus"></span>
+        <label for="voiceHost">Host / port</label>
+        <div class="inlineRow">
+          <input type="text" id="voiceHost" maxlength="255" placeholder="127.0.0.1">
+          <input type="text" id="voicePort" maxlength="10" placeholder="8000" style="max-width:6em">
+        </div>
       </div>
-      <div id="voiceServerFields">
-        <div class="field">
-          <label for="voiceHost">Speak server host / port</label>
-          <div class="inlineRow">
-            <input type="text" id="voiceHost" maxlength="255" placeholder="127.0.0.1">
-            <input type="text" id="voicePort" maxlength="10" placeholder="8000" style="max-width:6em">
-          </div>
-        </div>
-        <div class="field">
-          <label for="voiceApiKey">API key (SPEAK_API_KEY, optional)</label>
-          <input type="password" id="voiceApiKey" maxlength="255" autocomplete="off" placeholder="empty = server default">
-        </div>
-        <div class="field">
-          <label>Test connection</label>
-          <div class="inlineRow">
-            <button id="voiceTestSttBtn" type="button">Test STT</button>
-            <button id="voiceTestTtsBtn" type="button">Test TTS</button>
-            <span id="voiceTestStatus" class="connStatus"></span>
-          </div>
+      <div class="field">
+        <label>API key</label>
+        <span id="apiKeyState" class="hint"></span>
+      </div>
+      <div class="field">
+        <label>Test connection</label>
+        <div class="inlineRow">
+          <button id="voiceTestSttBtn" type="button">Test STT</button>
+          <button id="voiceTestTtsBtn" type="button">Test TTS</button>
+          <span id="voiceTestStatus" class="connStatus"></span>
         </div>
       </div>
       <div class="actions">
