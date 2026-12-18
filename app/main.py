@@ -276,12 +276,12 @@ def create_app(
                     await ws.send_json({"type": "error", "message": violation})
                     break
                 if msg.get("bytes") is not None:
-                    for event in session.feed(msg["bytes"]):
+                    for event in await asyncio.to_thread(session.feed, msg["bytes"]):
                         await ws.send_json(event)
                 elif msg.get("text") is not None:
                     ctrl = json.loads(msg["text"])
                     if ctrl.get("type") == "end":
-                        for event in session.finish():
+                        for event in await asyncio.to_thread(session.finish):
                             await ws.send_json(event)
                         break
         except WebSocketDisconnect:

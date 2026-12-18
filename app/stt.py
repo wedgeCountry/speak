@@ -79,6 +79,8 @@ class STTStreamSession:
         self._explicit = language is not None
         self._since_partial = 0
         self._just_detected = False
+        self._partial_upto = 0
+        self._partial_text = ""
 
     def _resolve_language(self, seg: np.ndarray) -> str | None:
         if self._explicit:
@@ -132,16 +134,23 @@ class STTStreamSession:
     def feed(self, pcm: bytes) -> list[dict]:
         events: list[dict] = []
         x = pcm16_to_float32(pcm)
-        events.extend(self._process_segments(self.endpointing.push(x)))
+        finalized = self.endpointing.push(x)
+        if finalized:
+            self._partial_upto = 0
+            self._partial_text = ""
+        events.extend(self._process_segments(finalized))
         self._since_partial += x.size
         if self.endpointing.current_segment_samples >= self.partial_every and self._since_partial >= self.partial_every:
             self._since_partial = 0
             seg = self.endpointing.current_segment_audio()
-            if seg is not None and seg.size > 0:
-                language = self._resolve_language(seg)
-                text = self.engine.transcribe(seg, language=language, vad=True)
+            if seg is not None and seg.size > self._partial_upto:
+                chunk = seg[self._partial_upto :]
+                self._partial_upto = seg.size
+                language = self._resolve_language(chunk)
+                text = self.engine.transcribe(chunk, language=language, vad=True)
                 if text:
-                    event = self._event("partial", text, language)
+                    self._partial_text = f"{self._partial_text} {text}".strip()
+                    event = self._event("partial", self._partial_text, language)
                     if self.registry is not None:
                         # provisional label: the first speaker is labeled as
                         # soon as they start, not only after the first pause
