@@ -119,3 +119,65 @@ def test_e2e_stream_slow_embedder_still_delivers_everything():
     assert len(finals) == 4
     assert [e["speaker"] for e in finals] == ["Speaker 1", "Speaker 2", "Speaker 1", "Speaker 2"]
     assert events[-1]["type"] == "done"
+
+
+def _channel_waveform_model(path) -> None:
+    """Same projection as the fixed model, but with a channel dim: [1, 1, N]."""
+    W = np.zeros((N, 8), dtype=np.float32)
+    t = np.arange(N) / N
+    for i, f in enumerate((120.0, 210.0)):
+        W[:, 2 * i] = np.cos(2 * np.pi * f * t)
+        W[:, 2 * i + 1] = np.sin(2 * np.pi * f * t)
+    M = np.zeros((8, 4), dtype=np.float32)
+    for i in range(4):
+        M[2 * i, i] = 1.0
+        M[2 * i + 1, i] = 1.0
+    graph = helper.make_graph(
+        [helper.make_node("Reshape", ["X", "shape"], ["X2"]),
+         helper.make_node("MatMul", ["X2", "W"], ["P"]),
+         helper.make_node("Mul", ["P", "P"], ["S"]),
+         helper.make_node("MatMul", ["S", "M"], ["E"]),
+         helper.make_node("Sqrt", ["E"], ["Y"])],
+        "channel",
+        [helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 1, N])],
+        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 4])],
+        [helper.make_tensor("shape", TensorProto.INT64, [2], [1, N]),
+         helper.make_tensor("W", TensorProto.FLOAT, W.shape, W.flatten()),
+         helper.make_tensor("M", TensorProto.FLOAT, M.shape, M.flatten())],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    onnx.save(model, str(path))
+
+
+def test_onnx_channel_dim_model_e2e(tmp_path):
+    """Waveform models with a channel dim [1, 1, N] must be accepted."""
+    model = tmp_path / "speaker_channel.onnx"
+    _channel_waveform_model(model)
+    client = make_client(
+        vad_factory=lambda: PatternVAD(conversation_vad_pattern()),
+        speaker_factory=lambda: OnnxSpeakerEmbedder(str(model)),
+    )
+    with client.websocket_connect("/v1/stt/stream?diarize=true") as ws:
+        events = _collect_stream_events(ws, conversation_audio())
+    finals = [e for e in events if e["type"] == "final"]
+    assert len(finals) == 4
+    assert [e["speaker"] for e in finals] == ["Speaker 1", "Speaker 2", "Speaker 1", "Speaker 2"]
+
+
+def test_onnx_broken_model_fails_at_load_not_at_runtime(tmp_path):
+    """A model whose graph cannot run must raise at load time, so the app
+    degrades to 'no diarization' instead of failing on the first segment."""
+    W = np.zeros((N + 1, 8), dtype=np.float32)  # mismatched: model cannot run
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", ["X", "W"], ["Y"])], "broken",
+        [helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, N])],
+        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 8])],
+        [helper.make_tensor("W", TensorProto.FLOAT, W.shape, W.flatten())],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 8
+    onnx.save(model, str(tmp_path / "broken.onnx"))
+    with pytest.raises(Exception):
+        OnnxSpeakerEmbedder(str(tmp_path / "broken.onnx"))

@@ -151,8 +151,11 @@ def create_app(
         else:
             text = app.state.stt.transcribe(x, language=lang, vad=True)
             result = {"text": text, "language": lang}
-        if diarize and _load_speaker(app) is not None:
+        speaker = _load_speaker(app)
+        if diarize and speaker is not None:
             result["segments"] = _diarize_audio(x, lang, app, settings)
+        elif diarize:
+            logger.info("diarize=true requested but no speaker embedding model is available (SPEAKER_EMBEDDING_MODEL)")
         return result
 
     def _diarize_audio(x: "np.ndarray", lang: str, app: FastAPI, settings: Settings) -> list[dict]:
@@ -216,6 +219,8 @@ def create_app(
         )
         speaker = _load_speaker(app)
         registry = None
+        if diarize and speaker is None:
+            logger.info("diarize=true requested but no speaker embedding model is available (SPEAKER_EMBEDDING_MODEL)")
         if diarize and speaker is not None:
             registry = SpeakerRegistry(
                 speaker,
