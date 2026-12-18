@@ -172,3 +172,10 @@ def test_batch_stt_diarize_without_model_omits_segments():
     )
     assert resp.status_code == 200
     assert "segments" not in resp.json()
+
+
+def test_registry_peek_labels_first_speaker_before_any_final():
+    reg = SpeakerRegistry(FakeEmbedder([V1]), threshold=0.55, min_segment_ms=0)
+    assert reg.peek() == "Speaker 1"  # nothing enrolled yet: in-progress segment is Speaker 1
+    reg.assign(np.zeros(SR, dtype=np.float32))
+    assert reg.peek() == "Speaker 1"
