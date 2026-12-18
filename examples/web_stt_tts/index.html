@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speak web example — STT + TTS</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 16px/1.5 system-ui, sans-serif;
+    max-width: 34rem; margin: 0 auto; padding: 1rem;
+    display: flex; flex-direction: column; gap: 1rem; min-height: 100vh; box-sizing: border-box;
+  }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  #status { font-size: 0.85rem; opacity: 0.8; }
+  #status .ok { color: #2e7d32; }
+  #status .err { color: #c62828; }
+  textarea {
+    width: 100%; min-height: 8rem; box-sizing: border-box;
+    font: inherit; padding: 0.6rem; border-radius: 0.5rem;
+  }
+  .row { display: flex; gap: 0.75rem; }
+  button {
+    font: inherit; padding: 0.6rem 1.2rem; border-radius: 0.5rem;
+    border: 1px solid currentColor; background: none; cursor: pointer;
+  }
+  .iconBtn { padding: 0.4rem 0.6rem; line-height: 0; }
+  .iconBtn svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2; fill: none; }
+  #micBtn.on { color: #c62828; }
+  #speakBtn.on { color: #1565c0; }
+  .u-hidden { display: none !important; }
+
+  /* burger menu */
+  #burgerWrap { position: relative; }
+  #burgerMenu {
+    display: none; position: absolute; right: 0; top: 110%; z-index: 20;
+    min-width: 10rem; padding: 0.4rem; border-radius: 0.5rem;
+    background: Canvas; border: 1px solid currentColor;
+    flex-direction: column;
+  }
+  #burgerMenu.open { display: flex; }
+  #burgerMenu button { display: flex; align-items: center; gap: 0.5rem; width: 100%; text-align: left; border: none; padding: 0.5rem 0.6rem; }
+  #burgerMenu button:hover { background: rgba(127,127,127,0.15); }
+  #burgerMenu svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; fill: none; }
+
+  /* overlays (settings + error) */
+  .overlay {
+    display: none; position: fixed; inset: 0; z-index: 30;
+    background: rgba(0,0,0,0.4); align-items: center; justify-content: center;
+  }
+  .overlay.open { display: flex; }
+  .overlay .panel {
+    background: Canvas; color: CanvasText; border: 1px solid currentColor;
+    border-radius: 0.75rem; padding: 1.25rem; width: min(24rem, 92vw);
+    display: flex; flex-direction: column; gap: 0.9rem;
+  }
+  .overlay h2 { margin: 0; font-size: 1.1rem; }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; }
+  .field > label { font-size: 0.85rem; opacity: 0.85; }
+  .inlineRow { display: flex; gap: 0.5rem; align-items: center; }
+  .inlineRow input { flex: 1; }
+  .field input[type="text"] {
+    font: inherit; padding: 0.45rem 0.6rem; border-radius: 0.4rem;
+    border: 1px solid currentColor; background: transparent; color: inherit;
+  }
+  .connStatus { font-size: 0.85rem; }
+  .connStatus.ok { color: #2e7d32; }
+  .connStatus.err { color: #c62828; }
+  .hint { font-size: 0.8rem; opacity: 0.75; }
+  .actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
+  #errorText { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Speak web example</h1>
+    <div id="burgerWrap">
+      <button id="burgerBtn" class="iconBtn" title="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+      <div id="burgerMenu">
+        <button id="voiceSettingsBtn"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>Speak</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="status">checking Speak server…</div>
+  <textarea id="text" placeholder="Type here, or record with the microphone button…"></textarea>
+  <div class="row">
+    <button id="micBtn" class="iconBtn" title="Record (speech-to-text)"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg></button>
+    <button id="speakBtn" class="iconBtn" title="Speak (text-to-speech)"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+  </div>
+
+  <div id="settingsOverlay" class="overlay">
+    <div class="panel">
+      <h2>Speak server</h2>
+      <div class="field">
+        <label for="voiceHost">Host / port</label>
+        <div class="inlineRow">
+          <input type="text" id="voiceHost" maxlength="255" placeholder="127.0.0.1">
+          <input type="text" id="voicePort" maxlength="10" placeholder="8000" style="max-width:6em">
+        </div>
+      </div>
+      <div class="field">
+        <label>API key</label>
+        <span id="apiKeyState" class="hint"></span>
+      </div>
+      <div class="field">
+        <label>Test connection</label>
+        <div class="inlineRow">
+          <button id="voiceTestSttBtn" type="button">Test STT</button>
+          <button id="voiceTestTtsBtn" type="button">Test TTS</button>
+          <span id="voiceTestStatus" class="connStatus"></span>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="setCancel">Cancel</button>
+        <button id="setSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="errorOverlay" class="overlay">
+    <div class="panel">
+      <h2>Error</h2>
+      <div id="errorText"></div>
+      <div class="actions"><button id="errorOk">OK</button></div>
+    </div>
+  </div>
+
+  <script type="module" src="/client.ts"></script>
+</body>
+</html>
