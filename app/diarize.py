@@ -24,6 +24,24 @@ def _l2n(x: np.ndarray) -> np.ndarray:
     return x / norm if norm > 0 else x
 
 
+def resolve_model_path(model_path: str) -> str:
+    """Resolve a model spec to a local file.
+
+    "hf://<repo_id>/<filename>" is downloaded from Hugging Face (cached), like
+    the STT model; anything else is treated as a local path.
+    """
+    if model_path.startswith("hf://"):
+        spec = model_path[len("hf://") :]
+        repo_id, _, filename = spec.rpartition("/")
+        if not repo_id or not filename:
+            raise ValueError(f"invalid Hugging Face model spec {model_path!r} (expected hf://<repo_id>/<filename>)")
+        from huggingface_hub import hf_hub_download
+
+        logger.info("downloading speaker embedding model hf://%s", spec)
+        return hf_hub_download(repo_id, filename)
+    return model_path
+
+
 class OnnxSpeakerEmbedder:
     """Raw-waveform speaker embedding backed by an ONNX model (16 kHz mono float32).
 
@@ -38,6 +56,7 @@ class OnnxSpeakerEmbedder:
     def __init__(self, model_path: str, sample_rate: int = 16000, max_seconds: float = 5.0):
         import onnxruntime as ort
 
+        model_path = resolve_model_path(model_path)
         self._session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
         inp = self._session.get_inputs()[0]
         shape = list(inp.shape or [])

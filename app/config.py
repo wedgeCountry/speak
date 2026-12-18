@@ -4,6 +4,10 @@ from pathlib import Path
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
+# Default speaker embedding model (raw-waveform ONNX, 16 kHz), downloaded from
+# Hugging Face on first use, same mechanism as the faster-whisper STT model.
+DEFAULT_SPEAKER_EMBEDDING_MODEL = "hf://chrissmartin/redimnet2-plus-onnx/redimnet2-plus.onnx"
+
 
 def load_dotenv(path: Path = ENV_FILE) -> None:
     """Load KEY=VALUE pairs from a .env file into os.environ.
@@ -45,6 +49,14 @@ def _env_opt(key: str) -> str | None:
     return os.getenv(key, "") or None
 
 
+def _speaker_model_from_env() -> str | None:
+    """Unset -> default HF model; set to empty -> diarization disabled; else the value."""
+    raw = os.getenv("SPEAKER_EMBEDDING_MODEL")
+    if raw is None:
+        return DEFAULT_SPEAKER_EMBEDDING_MODEL
+    return raw or None
+
+
 def _env_bool(key: str, default: str) -> bool:
     return os.getenv(key, default).strip().lower() in ("1", "true", "yes", "on")
 
@@ -72,7 +84,10 @@ class Settings:
     speech_pad_ms: int = 300
     vad_filter_min_silence_ms: int = 800
     partial_every_ms: int = 2000
-    speaker_embedding_model: str | None = None  # ONNX path; None = diarization unavailable
+    # Raw-waveform ONNX speaker embedding model. Default: ReDimNet2-plus, auto-downloaded
+    # from Hugging Face on first use (like the STT model). Use a local path or hf:// spec;
+    # set SPEAKER_EMBEDDING_MODEL= (empty) to disable diarization.
+    speaker_embedding_model: str | None = DEFAULT_SPEAKER_EMBEDDING_MODEL
     speaker_threshold: float = 0.55
     speaker_min_segment_ms: int = 1500
     llm_base_url: str = "http://127.0.0.1:11434/v1"
@@ -113,7 +128,7 @@ class Settings:
             speech_pad_ms=_env_int("SPEECH_PAD_MS", "300"),
             vad_filter_min_silence_ms=_env_int("VAD_FILTER_MIN_SILENCE_MS", "800"),
             partial_every_ms=_env_int("PARTIAL_EVERY_MS", "2000"),
-            speaker_embedding_model=_env_opt("SPEAKER_EMBEDDING_MODEL"),
+            speaker_embedding_model=_speaker_model_from_env(),
             speaker_threshold=_env_float("SPEAKER_THRESHOLD", "0.55"),
             speaker_min_segment_ms=_env_int("SPEAKER_MIN_SEGMENT_MS", "1500"),
             llm_base_url=_env_str("LLM_BASE_URL", "http://127.0.0.1:11434/v1"),

@@ -30,7 +30,10 @@ Contract of the HTTP + WebSocket API exposed by `app/main.py`. Versioned under
   With `?diarize=true` and `SPEAKER_EMBEDDING_MODEL` configured, the response
   additionally contains `"segments": [{"start", "end", "text", "speaker"}]`
   (start/end are approximate, speech-only). Without a model the parameter is
-  ignored and the response is unchanged.
+  ignored and the response is unchanged. The default model is ReDimNet2-plus
+  (`hf://chrissmartin/redimnet2-plus-onnx/redimnet2-plus.onnx`), downloaded from
+  Hugging Face on first use like the STT model; use a local path or another
+  `hf://<repo>/<file>` spec, and set the variable empty to disable diarization.
 - `POST /v1/tts` -> JSON `{text, voice?, language?}` -> WAV bytes
 
 ## WebSocket endpoints
