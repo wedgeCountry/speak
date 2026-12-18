@@ -14,8 +14,8 @@ from fastapi import FastAPI, File, UploadFile, WebSocket
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
 
-from app.audio import wav_bytes
-from app.webbridge import create_bridge_router
+from speak_web._wav import wav_bytes
+from speak_web.bridge import create_bridge_router
 
 API_KEY = "test-secret"
 
@@ -125,7 +125,7 @@ def stub_speak():
 def _make_client(port: int, **router_kwargs) -> TestClient:
     app = FastAPI()
     app.include_router(
-        create_bridge_router(lambda: (f"http://127.0.0.1:{port}", API_KEY), prefix="/api", **router_kwargs)
+        create_bridge_router(lambda *a: (f"http://127.0.0.1:{port}", API_KEY), prefix="/api", **router_kwargs)
     )
     return TestClient(app)
 
@@ -135,13 +135,13 @@ def test_status_aggregates_health_and_ready(stub_speak):
     client = _make_client(port)
     resp = client.get("/api/status")
     assert resp.status_code == 200
-    assert resp.json() == {"available": True, "stt": True, "tts": True}
+    assert resp.json() == {"available": True, "stt": True, "tts": True, "chat": True}
 
 
 def test_status_unavailable_when_speak_down():
     dead = _free_port()
     client = _make_client(dead)
-    assert client.get("/api/status").json() == {"available": False, "stt": False, "tts": False}
+    assert client.get("/api/status").json() == {"available": False, "stt": False, "tts": False, "chat": False}
 
 
 def test_stt_forwards_wav_and_bearer_key(stub_speak):
@@ -170,26 +170,26 @@ def test_voice_test_uses_server_side_key(stub_speak):
     record.setdefault("tts_auth", []).clear()
     client = _make_client(port)
     host, _, p = f"127.0.0.1:{port}".partition(":")
-    resp = client.post("/api/voice/test", json={"host": host, "port": p})
+    resp = client.post("/api/test", json={"host": host, "port": p})
     assert resp.status_code == 200
     assert resp.json()["available"] is True
     # validation still applies
-    assert client.post("/api/voice/test", json={"host": "http://x", "port": ""}).status_code == 422
-    assert client.post("/api/voice/test", json={"host": "h", "port": "abc"}).status_code == 422
+    assert client.post("/api/test", json={"host": "http://x", "port": ""}).status_code == 422
+    assert client.post("/api/test", json={"host": "h", "port": "abc"}).status_code == 422
 
 
 def test_voice_test_dead_port_reports_unavailable():
     dead = _free_port()
     client = _make_client(dead)
-    resp = client.post("/api/voice/test", json={"host": "127.0.0.1", "port": str(dead)})
-    assert resp.json() == {"available": False, "stt": False, "tts": False}
+    resp = client.post("/api/test", json={"host": "127.0.0.1", "port": str(dead)})
+    assert resp.json() == {"available": False, "stt": False, "tts": False, "chat": False}
 
 
 def test_stt_stream_relays_events_and_bearer_key(stub_speak):
     record, port = stub_speak
     record.setdefault("ws_auth", []).clear()
     client = _make_client(port)
-    with client.websocket_connect("/api/voice/stt/stream") as ws:
+    with client.websocket_connect("/api/stt/stream") as ws:
         ws.send_bytes(b"\x00\x01" * 1600)
         ws.send_text(json.dumps({"type": "end"}))
         events = []
@@ -217,7 +217,7 @@ def test_stt_stream_defaults_to_language_auto(stub_speak):
     record, port = stub_speak
     record.setdefault("ws_path", []).clear()
     client = _make_client(port)
-    with client.websocket_connect("/api/voice/stt/stream") as ws:
+    with client.websocket_connect("/api/stt/stream") as ws:
         ws.send_text(json.dumps({"type": "end"}))
         while True:
             ev = ws.receive_json()
@@ -231,7 +231,7 @@ def test_detected_language_is_chained_to_tts(stub_speak):
     record.setdefault("tts_body", []).clear()
     client = _make_client(port)
     # run an STT session; the stub's final event carries language "en"
-    with client.websocket_connect("/api/voice/stt/stream") as ws:
+    with client.websocket_connect("/api/stt/stream") as ws:
         ws.send_bytes(b"\x00\x01" * 1600)
         ws.send_text(json.dumps({"type": "end"}))
         while True:
@@ -249,8 +249,8 @@ def test_detected_language_is_chained_to_tts(stub_speak):
 def test_second_concurrent_stt_session_is_rejected(stub_speak):
     _, port = stub_speak
     client = _make_client(port)
-    with client.websocket_connect("/api/voice/stt/stream"):
-        with client.websocket_connect("/api/voice/stt/stream") as ws2:
+    with client.websocket_connect("/api/stt/stream"):
+        with client.websocket_connect("/api/stt/stream") as ws2:
             ev = ws2.receive_json()
             assert ev["type"] == "error"
             assert "already active" in ev["message"]
@@ -259,7 +259,7 @@ def test_second_concurrent_stt_session_is_rejected(stub_speak):
 def test_stt_session_max_duration(stub_speak):
     _, port = stub_speak
     client = _make_client(port, max_session_seconds=1)
-    with client.websocket_connect("/api/voice/stt/stream") as ws:
+    with client.websocket_connect("/api/stt/stream") as ws:
         ws.send_bytes(b"\x00\x01" * 1600)  # keep it open, no end
         events = []
         while True:
@@ -274,7 +274,7 @@ def test_stt_buffer_cap(stub_speak):
     _, port = stub_speak
     # max_session_seconds=5 -> buffer cap = 16000*2*5 = 160000 bytes
     client = _make_client(port, max_session_seconds=5)
-    with client.websocket_connect("/api/voice/stt/stream") as ws:
+    with client.websocket_connect("/api/stt/stream") as ws:
         ws.send_bytes(b"\x00\x01" * 100000)  # 200000 bytes > cap
         ws.send_text(json.dumps({"type": "end"}))
         ev = ws.receive_json()
@@ -311,7 +311,7 @@ def test_tts_stream_proxies_pcm_and_injects_voice(stub_speak):
     record, port = stub_speak
     record.setdefault("tts_ws_ctrl", []).clear()
     client = _make_client(port, voices={"de": "de-voice"})
-    with client.websocket_connect("/api/voice/tts/stream?language=de") as ws:
+    with client.websocket_connect("/api/tts/stream?language=de") as ws:
         ws.send_text(json.dumps({"type": "text", "text": "Hallo Welt"}))
         ws.send_text(json.dumps({"type": "end"}))
         events = []
@@ -339,7 +339,7 @@ def test_stt_stream_falls_back_to_wav_post_when_upstream_ws_broken(stub_speak):
     record.setdefault("stt_auth", []).clear()
     try:
         client = _make_client(port)
-        with client.websocket_connect("/api/voice/stt/stream") as ws:
+        with client.websocket_connect("/api/stt/stream") as ws:
             ws.send_bytes(b"\x00\x01" * 1600)
             ws.send_text(json.dumps({"type": "end"}))
             events = []

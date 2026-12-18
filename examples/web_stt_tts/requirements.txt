@@ -1,2 +1,2 @@
-# everything (fastapi, uvicorn, httpx, websockets) comes from the repo itself:
-# pip install -e .
+# speak-web (the wheel with the bridge router + JS client) comes from this repo:
+# pip install -e packages/speak-web

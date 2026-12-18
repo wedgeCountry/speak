@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 
-import { createSpeakBridge, VOICE_UNAVAILABLE_MSG } from "../../app/webclient/speak_bridge.js";
+import { createSpeakBridge, VOICE_UNAVAILABLE_MSG } from "../../src/speak_web/webclient/speak_bridge.js";
 
 async function withServer(handler, fn) {
   const server = http.createServer(handler);
@@ -71,7 +71,7 @@ test("transcribeAudio maps 503 to the unavailable message", async () => {
 test("testVoiceServer posts host/port only (no API key) and returns the probe result", async () => {
   await withServer(async (req, res) => {
     const body = JSON.parse((await readBody(req)).toString());
-    assert.equal(req.url, "/api/voice/test");
+    assert.equal(req.url, "/api/test");
     assert.deepEqual(Object.keys(body).sort(), ["host", "port"]);
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ available: true, stt: true, tts: false }));
@@ -109,7 +109,7 @@ test("openTtsStream sends text frames (with voice) and routes start/pcm/done", a
       onError: () => {},
     });
     const ws = FakeWS.last;
-    assert.equal(ws.url, "ws://app.test/api/voice/tts/stream?language=de");
+    assert.equal(ws.url, "ws://app.test/api/tts/stream?language=de");
     assert.equal(ws.binaryType, "arraybuffer");
     tts.sendText("Hallo", "de-voice");
     tts.end();
@@ -152,7 +152,7 @@ test("openSttStream builds the ws URL and dispatches partial/final/done events",
       onError: () => {},
     });
     const ws = FakeWS.last;
-    assert.equal(ws.url, "ws://app.test/api/voice/stt/stream?language=de");
+    assert.equal(ws.url, "ws://app.test/api/stt/stream?language=de");
     assert.equal(stt.open, true);
     stt.send(new ArrayBuffer(8));
     stt.end();

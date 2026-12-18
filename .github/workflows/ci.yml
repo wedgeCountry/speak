@@ -21,7 +21,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest httpx numpy fastapi pydantic python-multipart websockets uvicorn
+          python -m pip install pytest httpx numpy fastapi pydantic python-multipart uvicorn websockets
+          python -m pip install -e packages/speak-web
           # CPU-only wheel; app/tts/__init__.py imports torch at module load on main
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Run unit tests
@@ -29,5 +30,28 @@ jobs:
         # need GPU models (faster-whisper, silero-vad, HF downloads) and run
         # only on the full runtime machine.
         run: python -m pytest tests/ -q --ignore=tests/test_regression_samples.py --ignore=tests/test_roundtrip.py --ignore=tests/test_stt_pauses.py
-      - name: Run JS tests (app/webclient, zero npm deps)
-        run: node --test tests/js/*.test.mjs
+
+  speak-web:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build both wheels
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          python -m build --wheel packages/speak-web
+      - name: Install and test speak-web
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest httpx fastapi pydantic uvicorn websockets
+          python -m pip install packages/speak-web/dist/*.whl
+          python -m pytest packages/speak-web/tests/ -q
+      - name: Run JS tests (speak_web.webclient, zero npm deps)
+        run: node --test packages/speak-web/tests/js/*.test.mjs

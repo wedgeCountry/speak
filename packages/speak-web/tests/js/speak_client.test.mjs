@@ -9,7 +9,7 @@ import {
   spliceAtCursor,
   createSttRecorder,
   createSpeaker,
-} from "../../app/webclient/speak_client.js";
+} from "../../src/speak_web/webclient/speak_client.js";
 
 test("joinTranscript joins final and partial with one space", () => {
   assert.equal(joinTranscript("hello", "world"), "hello world");

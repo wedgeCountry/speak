@@ -12,14 +12,14 @@ Two shipped pieces:
 
 | Piece | Location in wheel | What it is |
 |---|---|---|
-| **Web bridge** (Python) | `app.webbridge.create_bridge_router` | FastAPI router owning all Speak communication and all policy |
-| **Web client** (JS) | `app/webclient/` (`speak_bridge.js`, `speak_client.js`) | credential-free ES modules: protocol + DOM-free recorder/speaker core |
+| **Web bridge** (Python) | `speak_web.bridge.create_bridge_router` | FastAPI router owning all Speak communication and all policy |
+| **Web client** (JS) | `speak_web.webclient/` (`speak_bridge.js`, `speak_client.js`) | credential-free ES modules: protocol + DOM-free recorder/speaker core |
 
 ## 1. Mount the bridge router in your FastAPI app
 
 ```python
 from fastapi import FastAPI
-from app.webbridge import create_bridge_router
+from speak_web.bridge import create_bridge_router
 
 app = FastAPI()
 
@@ -68,7 +68,7 @@ from fastapi.responses import Response
 @app.get("/webclient/{name}")
 async def webclient(name: str):
     if name in ("speak_bridge.js", "speak_client.js"):
-        return Response(content=files("app.webclient").joinpath(name).read_bytes(),
+        return Response(content=files("speak_web.webclient").joinpath(name).read_bytes(),
                         media_type="text/javascript")
     raise HTTPException(404)
 ```

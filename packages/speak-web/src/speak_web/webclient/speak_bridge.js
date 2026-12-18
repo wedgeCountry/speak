@@ -32,13 +32,13 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
     return data.text || "";
   }
 
-  // WS {prefix}/voice/stt/stream: PCM16 chunks (16 kHz mono) out,
+  // WS {prefix}/stt/stream: PCM16 chunks (16 kHz mono) out,
   // JSON events partial/final/done in. The server owns the upstream session
   // (including the WAV fallback), so events always arrive on this socket.
   function openSttStream({ language, onEvent, onError } = {}) {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     const params = language ? "?language=" + encodeURIComponent(language) : "";
-    const ws = new WebSocket(`${scheme}://${location.host}${base}/voice/stt/stream${params}`);
+    const ws = new WebSocket(`${scheme}://${location.host}${base}/stt/stream${params}`);
     let settle;
     const done = new Promise((res) => (settle = res));
     ws.onmessage = (e) => {
@@ -72,12 +72,12 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
     return await res.blob();
   }
 
-  // WS {prefix}/voice/tts/stream: JSON {"type":"text"} frames out, start event +
+  // WS {prefix}/tts/stream: JSON {"type":"text"} frames out, start event +
   // binary PCM16 chunks + done in. The bridge injects the selected voice server-side.
   function openTtsStream({ language, onEvent, onPcm, onError } = {}) {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     const params = language ? "?language=" + encodeURIComponent(language) : "";
-    const ws = new WebSocket(`${scheme}://${location.host}${base}/voice/tts/stream${params}`);
+    const ws = new WebSocket(`${scheme}://${location.host}${base}/tts/stream${params}`);
     ws.binaryType = "arraybuffer";
     let settle;
     const done = new Promise((res) => (settle = res));
@@ -108,10 +108,10 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
     };
   }
 
-  // POST {prefix}/voice/test {"host", "port"} -> {"available", "stt", "tts"}
+  // POST {prefix}/test {"host", "port"} -> {"available", "stt", "tts"}
   // Probes the given host/port with the server-side configured API key.
   async function testVoiceServer({ host, port }) {
-    const res = await fetch(`${base}/voice/test`, {
+    const res = await fetch(`${base}/test`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ host, port }),

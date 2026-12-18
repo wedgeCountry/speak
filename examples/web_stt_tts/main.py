@@ -2,10 +2,10 @@
 button and a burger menu with the Speak server settings, built entirely from
 the wheel-shipped pieces:
 
-- ``app.webbridge.create_bridge_router`` (mounted under /api) owns all
+- ``speak_web.bridge.create_bridge_router`` (mounted under /api) owns all
   communication with the Speak server — including the API key, which lives only
   here in Python (env ``SPEAK_API_KEY``), never in the browser;
-- ``app.webclient`` provides the JavaScript (``/webclient/speak_bridge.js``,
+- ``speak_web.webclient`` provides the JavaScript (``/webclient/speak_bridge.js``,
   ``/webclient/speak_client.js``), served from the installed package;
 - this file only adds the page (``index.html``), the DOM shell (``client.ts``,
   ``menu.js``) and the app's own settings storage (``/api/settings``).
@@ -36,7 +36,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from app.webbridge import create_bridge_router
+from speak_web.bridge import create_bridge_router
 
 STATIC_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("EXAMPLE_DATA_DIR", str(STATIC_DIR / "data")))
@@ -86,7 +86,7 @@ def _speak_target() -> tuple[str, str | None]:
     return base, os.environ.get("SPEAK_API_KEY", "").strip() or None
 
 
-app.include_router(create_bridge_router(_speak_target, prefix="/api"))
+app.include_router(create_bridge_router(lambda *a: _speak_target(), prefix="/api"))
 
 
 class SettingsOut(BaseModel):
@@ -140,7 +140,7 @@ async def menu_js() -> Response:
 @app.get("/webclient/{name}", include_in_schema=False)
 async def webclient_asset(name: str) -> Response:
     if name in WEBCLIENT_ASSETS:
-        return Response(content=bytes(files("app.webclient").joinpath(name).read_bytes()), media_type="text/javascript")
+        return Response(content=bytes(files("speak_web.webclient").joinpath(name).read_bytes()), media_type="text/javascript")
     raise HTTPException(status_code=404)
 
 

@@ -38,15 +38,15 @@ Endpoints under ``prefix`` (default ``/api``):
 
     GET  /status            {"available", "stt", "tts"} from Speak /health + /ready
     POST /stt               multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
-    WS   /voice/stt/stream  owns the upstream session: PCM16 chunks (16 kHz mono) in,
+    WS   /stt/stream  owns the upstream session: PCM16 chunks (16 kHz mono) in,
                             partial/final/done JSON events out (Speak /v1/stt/stream).
                             If the upstream stream fails, falls back server-side to
                             POST /v1/stt with a WAV built via app.audio.wav_bytes.
     POST /tts               JSON {"text", "language"?, "voice"?} -> WAV audio (cached)
-    WS   /voice/tts/stream  streaming TTS proxy: JSON {"type":"text"} frames in,
+    WS   /tts/stream  streaming TTS proxy: JSON {"type":"text"} frames in,
                             start event + binary PCM16 out + done (Speak /v1/tts/stream);
                             the voice is injected server-side
-    POST /voice/test        JSON {"host", "port"} -> {"available", "stt", "tts"},
+    POST /test        JSON {"host", "port"} -> {"available", "stt", "tts"},
                             probed with the server-side configured API key
 """
 from __future__ import annotations
@@ -64,13 +64,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from .audio import wav_bytes
+from ._wav import wav_bytes
 
 STT_SAMPLE_RATE = 16000
 DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 DEFAULT_MAX_SESSION_SECONDS = 300
 
-GetTarget = Callable[[], "tuple[str, str | None]"]
+GetTarget = Callable[..., "tuple[str, str | None]"]  # called with the Request/WebSocket
 WsGuard = Callable[[WebSocket], Awaitable[bool]]
 ClientKey = Callable[..., str]
 
@@ -94,7 +94,7 @@ def _validate_target(host: str, port: str) -> tuple[str, str]:
 
 async def _probe(base: str, headers: dict[str, str]) -> dict:
     """Liveness + per-component readiness of a Speak server."""
-    fallback = {"available": False, "stt": False, "tts": False}
+    fallback = {"available": False, "stt": False, "tts": False, "chat": False}
     async with httpx.AsyncClient(timeout=5.0, headers=headers) as client:
         try:
             health = await client.get(f"{base}/health")
@@ -105,9 +105,9 @@ async def _probe(base: str, headers: dict[str, str]) -> dict:
         return fallback
     if ready.status_code == 200:
         body = ready.json()
-        return {"available": True, "stt": bool(body.get("stt")), "tts": bool(body.get("tts"))}
+        return {"available": True, "stt": bool(body.get("stt")), "tts": bool(body.get("tts")), "chat": bool(body.get("chat"))}
     # older server without /ready: alive means serving
-    return {"available": True, "stt": True, "tts": True}
+    return {"available": True, "stt": True, "tts": True, "chat": True}
 
 
 async def _stt_fallback(ws: WebSocket, base: str, headers: dict[str, str], received: bytearray) -> None:
@@ -133,7 +133,7 @@ async def _stt_fallback(ws: WebSocket, base: str, headers: dict[str, str], recei
 
 
 class VoiceTestRequest(BaseModel):
-    """POST /voice/test: probe host/port from the settings form; the API key
+    """POST /test: probe host/port from the settings form; the API key
     always comes from the server-side configured target, never from the client."""
 
     host: str = Field(min_length=1, max_length=255)
@@ -180,29 +180,29 @@ def create_bridge_router(
             return voices.get("default")
         return None
 
-    def _target() -> tuple[str, dict[str, str]]:
-        base, key = get_target()
+    def _target(scope) -> tuple[str, dict[str, str]]:
+        base, key = get_target(scope)
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         return base.rstrip("/"), headers
 
     @router.get("/status", dependencies=http_deps)
-    async def status() -> JSONResponse:
-        base, headers = _target()
+    async def status(request: Request) -> JSONResponse:
+        base, headers = _target(request)
         return JSONResponse(await _probe(base, headers))
 
-    @router.post("/voice/test", dependencies=http_deps)
-    async def voice_test(req: VoiceTestRequest) -> dict:
+    @router.post("/test", dependencies=http_deps)
+    async def voice_test(req: VoiceTestRequest, request: Request) -> dict:
         host, port = _validate_target(req.host, req.port)
-        _, headers = _target()  # configured API key, server-side only
+        _, headers = _target(request)  # configured API key, server-side only
         return await _probe(f"http://{host}{':' + port if port else ''}", headers)
 
     @router.post("/stt", dependencies=http_deps)
-    async def stt(file: UploadFile = File(...), language: str | None = None):
+    async def stt(request: Request, file: UploadFile = File(...), language: str | None = None):
         data = await file.read(max_upload_bytes + 1)
         if len(data) > max_upload_bytes:
             raise HTTPException(status_code=413, detail="upload too large")
         params = {"language": language} if language in ("en", "de", "auto") else None
-        base, headers = _target()
+        base, headers = _target(request)
         async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
             try:
                 res = await client.post(
@@ -239,7 +239,7 @@ def create_bridge_router(
 
     @router.post("/tts", dependencies=http_deps)
     async def tts(req: TTSRequest, request: Request) -> Response:
-        base, headers = _target()
+        base, headers = _target(request)
         # explicit language wins; otherwise chain the language detected by this
         # client's last STT session (the en/de voice loop)
         lang = req.language if req.language in ("en", "de") else last_language.get(client_key(request))
@@ -263,7 +263,7 @@ def create_bridge_router(
         _cache_put(cache_key, res.content)
         return Response(content=res.content, media_type="audio/wav")
 
-    @router.websocket("/voice/tts/stream")
+    @router.websocket("/tts/stream")
     async def tts_stream(ws: WebSocket, language: str | None = None) -> None:
         """Streaming TTS proxy: JSON text frames in, start/PCM16/done out.
         The voice is selected server-side and injected into the text frames."""
@@ -271,7 +271,7 @@ def create_bridge_router(
             await ws.close(code=4401)
             return
         await ws.accept()
-        base, headers = _target()
+        base, headers = _target(ws)
         lang = language if language in ("en", "de") else last_language.get(client_key(ws))
         voice = _select_voice(None, lang)
         uri = _ws_url(base, "/v1/tts/stream", lang if lang in ("en", "de") else None)
@@ -313,19 +313,19 @@ def create_bridge_router(
         with contextlib.suppress(Exception):
             await ws.close()
 
-    @router.websocket("/voice/stt/stream")
+    @router.websocket("/stt/stream")
     async def stt_stream(ws: WebSocket, language: str | None = None) -> None:
         if ws_guard is not None and not await ws_guard(ws):
             await ws.close(code=4401)
             return
         await ws.accept()
         key = client_key(ws)
+        base, headers = _target(ws)
         if key in active_sessions:
             await ws.send_json({"type": "error", "message": "an STT session is already active for this client"})
             await ws.close(code=4409)
             return
         active_sessions.add(key)
-        base, headers = _target()
         # no pinned language from the client -> let the server detect (auto)
         lang = language if language in ("en", "de", "auto") else "auto"
         uri = _ws_url(base, "/v1/stt/stream", lang)

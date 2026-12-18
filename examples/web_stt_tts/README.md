@@ -34,7 +34,7 @@ to hear it back via the Speak server's TTS.
 
 | File | Role |
 |---|---|
-| `main.py` | mounts the wheel's bridge router (`app.webbridge`) + this app's own `/api/settings`, serves the page and JS assets |
+| `main.py` | mounts the wheel's bridge router (`speak_web.bridge`) + this app's own `/api/settings`, serves the page and JS assets |
 | `index.html` | markup + CSS only |
 | `client.ts` | thin DOM shell wiring the wheel's JS modules |
 | `menu.js` | burger menu + settings overlay |
