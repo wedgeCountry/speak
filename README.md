@@ -10,6 +10,8 @@ Use a separate virtual environment for each backend. For CPU development (Python
 python -m pip install -e ".[cpu,dev]"
 ```
 
+The `speak-web` bridge package is bundled in [`packages/speak-web`](packages/speak-web) and pulled in automatically as a local path dependency, so the single install above provides `speak_web` (imported by `app/audio.py`). To build that wheel on its own: `python -m pip wheel packages/speak-web -w dist/`.
+
 ### Windows NVIDIA GPU (CUDA 12)
 
 Use a CUDA 12-capable NVIDIA driver and 64-bit Python 3.11. The `gpu-cu12` extra pins the native runtime packages in `pyproject.toml`; a system-wide toolkit or TensorRT installation is not needed. A newer CUDA version reported by `nvidia-smi` is fine. Start in the project directory with a **new venv**, not the previous CUDA 13 environment:
