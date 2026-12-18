@@ -11,6 +11,9 @@ Contract of the HTTP + WebSocket API exposed by `app/main.py`. Versioned under
   by the server as a 403 handshake response).
 - `SPEAK_API_KEY` unset: only loopback peers are accepted (HTTP 403 otherwise),
   and the server refuses to start on a non-loopback `HOST`.
+- `SPEAK_ALLOW_NO_API_KEY=1` (default `0`): overrides the above when no key is
+  set — the server may bind a non-loopback `HOST` and accepts non-loopback
+  peers without a bearer token. Only enable on trusted networks.
 - `GET /health` is the only unauthenticated route (liveness, no state).
 - `GET /ready` (auth required) reports per-component readiness:
   `{"status": "ready", "stt": true, "tts": true, "chat": true}` once the

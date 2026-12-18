@@ -63,8 +63,11 @@ def create_app(
     speaker_factory=None,
 ) -> FastAPI:
     settings = settings or get_settings()
-    if not settings.api_key and settings.host not in LOOPBACK_HOSTS:
-        raise RuntimeError("refusing to bind a non-loopback host without SPEAK_API_KEY")
+    if not settings.api_key and not settings.allow_no_api_key and settings.host not in LOOPBACK_HOSTS:
+        raise RuntimeError(
+            "refusing to bind a non-loopback host without SPEAK_API_KEY"
+            " (set SPEAK_ALLOW_NO_API_KEY=1 to allow running without a key)"
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -108,7 +111,7 @@ def create_app(
     async def health():
         return {"status": "ok"}
 
-    auth = Depends(http_auth_dependency(settings.api_key))
+    auth = Depends(http_auth_dependency(settings.api_key, settings.allow_no_api_key))
 
     @app.get("/ready", dependencies=[auth])
     async def ready():
@@ -188,7 +191,7 @@ def create_app(
 
     @app.websocket("/v1/stt/stream")
     async def stt_stream(ws: WebSocket, language: AutoLanguage | None = None, diarize: bool = False):
-        if not await ws_auth_or_close(ws, settings.api_key):
+        if not await ws_auth_or_close(ws, settings.api_key, settings.allow_no_api_key):
             app.state.metrics.incr("ws_unauthorized")
             return
         await ws.accept()
@@ -271,7 +274,7 @@ def create_app(
 
     @app.websocket("/v1/tts/stream")
     async def tts_stream(ws: WebSocket, language: Language | None = None):
-        if not await ws_auth_or_close(ws, settings.api_key):
+        if not await ws_auth_or_close(ws, settings.api_key, settings.allow_no_api_key):
             app.state.metrics.incr("ws_unauthorized")
             return
         await ws.accept()
@@ -319,7 +322,7 @@ def create_app(
 
     @app.websocket("/v1/chat")
     async def chat(ws: WebSocket):
-        if not await ws_auth_or_close(ws, settings.api_key):
+        if not await ws_auth_or_close(ws, settings.api_key, settings.allow_no_api_key):
             app.state.metrics.incr("ws_unauthorized")
             return
         await ws.accept()
