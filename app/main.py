@@ -140,6 +140,10 @@ def create_app(
     async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None, diarize: bool = False):
         data = await file.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
+            logger.info(
+                "stt batch limit reached: upload too large size=%d max_upload_bytes=%d",
+                len(data), settings.max_upload_bytes,
+            )
             raise HTTPException(status_code=413, detail="upload too large")
         try:
             x, sr = decode_wav(data)
@@ -213,7 +217,11 @@ def create_app(
         guard = WsGuard(
             max_seconds=settings.ws_max_seconds,
             max_frame_bytes=settings.ws_max_frame_bytes,
-            max_bytes=settings.sample_rate * 2 * max(1, settings.ws_max_seconds),
+            max_bytes=(
+                settings.sample_rate * 2 * settings.ws_max_seconds
+                if settings.ws_max_seconds > 0
+                else 0  # 0 = unlimited, matches ws_max_seconds=0
+            ),
         )
         endpointing = Endpointing(
             app.state.vad_factory(),
@@ -251,10 +259,20 @@ def create_app(
             while True:
                 msg = await ws.receive()
                 if guard.expired:
+                    logger.info(
+                        "stt.stream limit reached: session too long session=%s max_seconds=%d received_bytes=%d",
+                        sid, settings.ws_max_seconds, guard.received,
+                    )
                     await ws.send_json({"type": "error", "message": "session too long"})
                     break
                 violation = guard.check_frame(msg)
                 if violation:
+                    logger.info(
+                        "stt.stream limit reached: %s session=%s received_bytes=%d max_bytes=%d max_frame_bytes=%d",
+                        violation, sid, guard.received,
+                        guard.max_bytes,
+                        settings.ws_max_frame_bytes,
+                    )
                     await ws.send_json({"type": "error", "message": violation})
                     break
                 if msg.get("bytes") is not None:
@@ -313,10 +331,20 @@ def create_app(
             while True:
                 msg = await ws.receive()
                 if guard.expired:
+                    logger.info(
+                        "tts.stream limit reached: session too long session=%s max_seconds=%d received_bytes=%d",
+                        sid, settings.ws_max_seconds, guard.received,
+                    )
                     await ws.send_json({"type": "error", "message": "session too long"})
                     break
                 violation = guard.check_frame(msg)
                 if violation:
+                    logger.info(
+                        "tts.stream limit reached: %s session=%s received_bytes=%d max_bytes=%d max_frame_bytes=%d",
+                        violation, sid, guard.received,
+                        1024 * 1024 * 16,
+                        settings.ws_max_frame_bytes,
+                    )
                     await ws.send_json({"type": "error", "message": violation})
                     break
                 if msg.get("text") is None:
@@ -358,6 +386,10 @@ def create_app(
         async def _max_duration_guard() -> None:
             if settings.chat_max_minutes > 0:
                 await asyncio.sleep(settings.chat_max_minutes * 60)
+                logger.info(
+                    "chat limit reached: max_duration session=%s max_minutes=%d",
+                    sid, settings.chat_max_minutes,
+                )
 
         guard = asyncio.create_task(_max_duration_guard())
         receive = asyncio.create_task(ws.receive())
@@ -371,10 +403,20 @@ def create_app(
                 msg = receive.result()
                 receive = asyncio.create_task(ws.receive())
                 if ws_guard.expired:
+                    logger.info(
+                        "chat limit reached: session too long session=%s max_seconds=%d received_bytes=%d",
+                        sid, settings.ws_max_seconds, ws_guard.received,
+                    )
                     await ws.send_json({"type": "error", "error": {"message": "session too long"}})
                     break
                 violation = ws_guard.check_frame(msg)
                 if violation:
+                    logger.info(
+                        "chat limit reached: %s session=%s received_bytes=%d max_bytes=%d max_frame_bytes=%d",
+                        violation, sid, ws_guard.received,
+                        1024 * 1024 * 16,
+                        settings.ws_max_frame_bytes,
+                    )
                     await ws.send_json({"type": "error", "error": {"message": violation}})
                     break
                 if msg.get("text") is None:

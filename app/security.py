@@ -74,7 +74,9 @@ async def ws_auth_or_close(ws: WebSocket, api_key: str | None, allow_no_key: boo
 class WsGuard:
     """Per-connection resource limits for WebSocket sessions: max duration,
     max frame size and max total bytes. check_frame() returns a violation
-    reason (or None); expired becomes True past the deadline."""
+    reason (or None); expired becomes True past the deadline.
+
+    Set max_seconds <= 0 for no time limit, max_bytes <= 0 for no byte limit."""
 
     def __init__(
         self,
@@ -97,7 +99,7 @@ class WsGuard:
         if size > self.max_frame_bytes:
             return "frame too large"
         self.received += size
-        if self.received > self.max_bytes:
+        if self.max_bytes > 0 and self.received > self.max_bytes:
             return "session too large"
         return None
 
