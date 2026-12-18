@@ -53,6 +53,6 @@ Models are downloaded from Hugging Face on first use. See [docs/AGENTS.md](docs/
 
 All settings live in `.env` (see [`.env.example`](.env.example) for the full list). The important ones:
 
-- **STT** — `STT_MODEL` (faster-whisper size, default `small`), `STT_DEVICE` (`auto`/`cpu`/`cuda`), `STT_COMPUTE_TYPE`, `STT_LANGUAGE` (`en`/`de`, empty = auto-detect), plus VAD tuning (`VAD_THRESHOLD`, `SILENCE_MS`, `MIN_SPEECH_MS`).
-- **TTS** — `TTS_ENGINE` (`piper` default), voices via `PIPER_VOICE_EN` / `PIPER_VOICE_DE` or `TTS_VOICE`.
-- **Conference mode (speaker diarization)** — `SPEAKER_EMBEDDING_MODEL` defaults to ReDimNet2-plus, auto-downloaded from Hugging Face on first use (`hf://chrissmartin/redimnet2-plus-onnx/redimnet2-plus.onnx`); use a local ONNX path or another `hf://` repo, or set it empty to disable. Clients opt in per request with `?diarize=true`. Tune with `SPEAKER_THRESHOLD` (cosine match, default `0.55`) and `SPEAKER_MIN_SEGMENT_MS` (segments shorter than this are matched but never start a new speaker, default `1500`). Set `LOG_LEVEL=debug` to see per-segment diarization decisions in the server log. For interviews with fast exchanges and few pauses, lower `SILENCE_MS` (e.g. `400`) and set `MAX_SEGMENT_MS` (e.g. `4000`) so continuous speech is still split into per-speaker segments.
+- **STT** — `STT_MODEL` (faster-whisper size, default `small`)
+- **TTS** — `TTS_ENGINE` (`piper` default)
+- **Speaker Diarization** — `SPEAKER_EMBEDDING_MODEL` defaults to ReDimNet2-plus
