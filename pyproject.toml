@@ -30,6 +30,7 @@ test = [
     "pytest>=8",
     "httpx>=0.27",
     "imageio-ffmpeg>=0.5",
+    "onnx",
     "torch",
     "silero-vad>=5.1",
     "faster-whisper>=1.1",
