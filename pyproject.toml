@@ -21,6 +21,24 @@ dev = [
     "httpx>=0.27",
     "imageio-ffmpeg>=0.5",
 ]
+# Full dependency set for running the complete test suite (including
+# test_regression_samples.py, test_roundtrip.py, test_stt_pauses.py, which
+# load the real silero/faster-whisper/piper models). Install the CPU-only
+# torch wheel first so "torch" does not pull the CUDA build:
+#   python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   python -m pip install -e ".[test]"
+test = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "imageio-ffmpeg>=0.5",
+    "torch",
+    "silero-vad>=5.1",
+    "faster-whisper>=1.1",
+    "piper-tts>=1.3",
+    "langdetect>=1.0",
+    "onnxruntime>=1.17",
+    "python-multipart>=0.0.9",
+]
 gpu = [
     "onnxruntime-gpu>=1.17",
 ]

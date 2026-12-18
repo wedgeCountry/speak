@@ -60,10 +60,12 @@ class STTStreamSession:
         partial_every_ms: int = 2000,
         detector=None,
         min_detect_prob: float = 0.1,
+        registry=None,
     ):
         self.engine = engine
         self.endpointing = endpointing
         self.language = language
+        self.registry = registry
         self.language_probability: float | None = None
         self.detector = detector
         self.partial_every = int(round(endpointing.sr * partial_every_ms / 1000))
@@ -98,7 +100,13 @@ class STTStreamSession:
             language = self._resolve_language(seg)
             text = self.engine.transcribe(seg, language=language, vad=True)
             if text:
-                events.append(self._event(kind, text, language))
+                event = self._event(kind, text, language)
+                if self.registry is not None and kind == "final":
+                    label, is_new = self.registry.assign(seg)
+                    event["speaker"] = label
+                    if is_new:
+                        event["speaker_new"] = True
+                events.append(event)
         return events
 
     def feed(self, pcm: bytes) -> list[dict]:
@@ -113,10 +121,15 @@ class STTStreamSession:
                 language = self._resolve_language(seg)
                 text = self.engine.transcribe(seg, language=language, vad=True)
                 if text:
-                    events.append(self._event("partial", text, language))
+                    event = self._event("partial", text, language)
+                    if self.registry is not None and self.registry.current is not None:
+                        event["speaker"] = self.registry.current
+                    events.append(event)
         return events
 
     def finish(self) -> list[dict]:
         events = self._process_segments(self.endpointing.flush())
+        if self.registry is not None:
+            events.append({"type": "speakers", "speakers": self.registry.labels})
         events.append({"type": "done"})
         return events
