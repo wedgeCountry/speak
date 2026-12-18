@@ -27,6 +27,9 @@ class FasterWhisperSTT:
         speech_pad_ms: int = 300,
         min_speech_duration_ms: int = 250,
     ):
+        if device in ("auto", "cuda"):
+            from .cuda import configure_cuda_path
+            configure_cuda_path()
         from faster_whisper import WhisperModel
 
         self._model = WhisperModel(model_size, device=device, compute_type=compute_type)

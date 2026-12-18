@@ -35,6 +35,9 @@ class PiperService(BaseTTSEngine):
     def _voice_by_id(self, voice_id: str):
         if voice_id not in self._voices:
             from huggingface_hub import hf_hub_download
+            if self._use_cuda:
+                from ..cuda import configure_cuda_path
+                configure_cuda_path()
             from piper import PiperVoice
 
             model_path, config_path = _voice_paths(self._repo, voice_id)
