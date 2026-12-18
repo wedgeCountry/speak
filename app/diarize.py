@@ -87,6 +87,17 @@ class SpeakerRegistry:
     def current(self) -> str | None:
         return self._last
 
+    def peek(self) -> str | None:
+        """Provisional label for the segment currently being spoken.
+
+        Before the first final, no speaker is enrolled yet; the in-progress
+        segment is then necessarily the first speaker, so it is labeled
+        "Speaker 1" right away instead of only after the first pause.
+        """
+        if not self._centroids:
+            return "Speaker 1"
+        return self._last
+
     def assign(self, audio: np.ndarray) -> tuple[str, bool]:
         """Return (label, is_new) for one finalized speech segment.
 

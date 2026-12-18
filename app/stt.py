@@ -105,19 +105,23 @@ class STTStreamSession:
         for seg in segments:
             language = self._resolve_language(seg)
             text = self.engine.transcribe(seg, language=language, vad=True)
+            label = None
+            is_new = False
+            if self.registry is not None and kind == "final":
+                # Enroll every finalized segment, even one that transcribed to
+                # empty text, so the first speaker is never skipped.  Diarization
+                # must never break transcription: an embedding failure yields
+                # an unlabeled final, not a dead session.
+                try:
+                    label, is_new = self.registry.assign(seg)
+                except Exception:
+                    logger.warning("speaker assignment failed; emitting unlabeled final", exc_info=True)
             if text:
                 event = self._event(kind, text, language)
-                if self.registry is not None and kind == "final":
-                    # Diarization must never break transcription: an embedding
-                    # failure yields an unlabeled final, not a dead session.
-                    try:
-                        label, is_new = self.registry.assign(seg)
-                    except Exception:
-                        logger.warning("speaker assignment failed; emitting unlabeled final", exc_info=True)
-                    else:
-                        event["speaker"] = label
-                        if is_new:
-                            event["speaker_new"] = True
+                if label is not None:
+                    event["speaker"] = label
+                    if is_new:
+                        event["speaker_new"] = True
                 events.append(event)
         return events
 
@@ -134,8 +138,12 @@ class STTStreamSession:
                 text = self.engine.transcribe(seg, language=language, vad=True)
                 if text:
                     event = self._event("partial", text, language)
-                    if self.registry is not None and self.registry.current is not None:
-                        event["speaker"] = self.registry.current
+                    if self.registry is not None:
+                        # provisional label: the first speaker is labeled as
+                        # soon as they start, not only after the first pause
+                        peek = self.registry.peek()
+                        if peek is not None:
+                            event["speaker"] = peek
                     events.append(event)
         return events
 
