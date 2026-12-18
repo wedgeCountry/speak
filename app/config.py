@@ -45,6 +45,10 @@ def _env_opt(key: str) -> str | None:
     return os.getenv(key, "") or None
 
 
+def _env_bool(key: str, default: str) -> bool:
+    return os.getenv(key, default).strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass
 class Settings:
     sample_rate: int = 16000
@@ -80,6 +84,7 @@ class Settings:
     port: int = 8000
     log_level: str = "info"
     api_key: str | None = None
+    allow_no_api_key: bool = False
     max_upload_bytes: int = 25 * 1024 * 1024
     ws_max_seconds: int = 300
     ws_max_frame_bytes: int = 1024 * 1024
@@ -120,6 +125,7 @@ class Settings:
             port=_env_int("PORT", "8000"),
             log_level=_env_str("LOG_LEVEL", "info"),
             api_key=_env_opt("SPEAK_API_KEY"),
+            allow_no_api_key=_env_bool("SPEAK_ALLOW_NO_API_KEY", "false"),
             max_upload_bytes=_env_int("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)),
             ws_max_seconds=_env_int("WS_MAX_SECONDS", "300"),
             ws_max_frame_bytes=_env_int("WS_MAX_FRAME_BYTES", str(1024 * 1024)),

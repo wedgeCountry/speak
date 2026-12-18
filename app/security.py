@@ -2,8 +2,9 @@
 
 When SPEAK_API_KEY is set, every /v1 route (HTTP and WebSocket) requires
 "Authorization: Bearer <key>" (constant-time compare). Without a key, only
-loopback peers are allowed; main refuses to bind a non-loopback host without
-a key. /health stays open as a dependency-free liveness probe.
+loopback peers are allowed and main refuses to bind a non-loopback host,
+unless SPEAK_ALLOW_NO_API_KEY is enabled. /health stays open as a
+dependency-free liveness probe.
 """
 
 from __future__ import annotations
@@ -24,38 +25,46 @@ def is_loopback(client_host: str | None) -> bool:
     return client_host in LOOPBACK_HOSTS
 
 
-def check_auth(headers: Headers, client_host: str | None, api_key: str | None) -> None:
+def check_auth(
+    headers: Headers, client_host: str | None, api_key: str | None, allow_no_key: bool = False
+) -> None:
     """Raise HTTPException unless the request is authorized.
 
     Key configured: a matching bearer token is required (401 otherwise).
-    No key: only loopback peers are allowed (403 otherwise).
+    No key: only loopback peers are allowed (403 otherwise), unless
+    allow_no_key is set (SPEAK_ALLOW_NO_API_KEY).
     """
     if api_key:
         auth = headers.get("authorization", "")
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         if not token or not hmac.compare_digest(token, api_key):
             raise HTTPException(status_code=401, detail="invalid or missing API key")
-    elif not is_loopback(client_host):
+    elif not allow_no_key and not is_loopback(client_host):
         raise HTTPException(status_code=403, detail="loopback-only without SPEAK_API_KEY")
 
 
-def http_auth_dependency(api_key: str | None):
+def http_auth_dependency(api_key: str | None, allow_no_key: bool = False):
     """FastAPI dependency factory for HTTP routes."""
 
     def _check(request: Request) -> None:
-        check_auth(request.headers, request.client.host if request.client else None, api_key)
+        check_auth(
+            request.headers,
+            request.client.host if request.client else None,
+            api_key,
+            allow_no_key,
+        )
 
     return _check
 
 
-async def ws_auth_or_close(ws: WebSocket, api_key: str | None) -> bool:
+async def ws_auth_or_close(ws: WebSocket, api_key: str | None, allow_no_key: bool = False) -> bool:
     """Authorize a WebSocket before accept(). Returns False (and closes the
     handshake with 4401/4403) when unauthorized."""
     conn = HTTPConnection(ws.scope)
     client = ws.scope.get("client")
     client_host = client[0] if client else None
     try:
-        check_auth(conn.headers, client_host, api_key)
+        check_auth(conn.headers, client_host, api_key, allow_no_key)
     except HTTPException as e:
         await ws.close(code=4401 if e.status_code == 401 else 4403)
         return False

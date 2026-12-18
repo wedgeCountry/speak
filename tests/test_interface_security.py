@@ -72,12 +72,32 @@ def test_loopback_only_without_key():
     assert exc.value.status_code == 403
     # key set + remote peer with valid key -> allowed
     check_auth(Headers({"authorization": f"Bearer {KEY}"}), "10.0.0.5", KEY)
+    # no key + allow_no_key -> remote peer allowed
+    check_auth(Headers({}), "10.0.0.5", None, allow_no_key=True)
 
 
 def test_refuses_non_loopback_bind_without_key():
     with pytest.raises(RuntimeError):
         create_app(settings=Settings(host="0.0.0.0"), stt_engine=FakeSTT(), tts_engine=FakeTTS(),
                    vad_factory=lambda: None, lid_factory=lambda: FakeLID(), llm_client=None)
+
+
+def test_allow_no_api_key_permits_non_loopback_bind():
+    app = create_app(settings=Settings(host="0.0.0.0", allow_no_api_key=True),
+                     stt_engine=FakeSTT(), tts_engine=FakeTTS(),
+                     vad_factory=lambda: None, lid_factory=lambda: FakeLID(), llm_client=None)
+    assert app is not None
+
+
+def test_allow_no_api_key_defaults_to_false():
+    import os
+    os.environ.pop("SPEAK_ALLOW_NO_API_KEY", None)
+    assert Settings.from_env().allow_no_api_key is False
+    os.environ["SPEAK_ALLOW_NO_API_KEY"] = "1"
+    try:
+        assert Settings.from_env().allow_no_api_key is True
+    finally:
+        del os.environ["SPEAK_ALLOW_NO_API_KEY"]
 
 
 def test_upload_cap_413():
