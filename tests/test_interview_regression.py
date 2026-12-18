@@ -7,6 +7,10 @@ Silero VAD, real speaker diarization), stream the MP4's audio through
 `WS /v1/stt/stream?diarize=true` — once as fast as possible, once paced like
 a live feed — save the server's transcription to JSON, and compare it with
 the ground truth.
+
+Disabled by default (also excluded from CI): these tests boot a real server
+and transcribe a 6.5 min file, taking minutes. Run them explicitly with:
+    SPEAK_RUN_INTERVIEW_REGRESSION=1 python -m pytest tests/test_interview_regression.py
 """
 
 import json
@@ -27,6 +31,11 @@ SAMPLES = STATIC / "samples"
 MP4 = SAMPLES / "Interview.mp4"
 GROUND_TRUTH = STATIC / "interview_transcript.json"
 SERVER_OUT = STATIC / "interview_server_transcript.json"
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("SPEAK_RUN_INTERVIEW_REGRESSION") != "1",
+    reason="heavy real-server interview regression; set SPEAK_RUN_INTERVIEW_REGRESSION=1 to run",
+)
 
 SR = 16000
 CHUNK_BYTES = 32000  # 1 s of PCM16 mono
