@@ -33,18 +33,18 @@ def _voice(speaker: str, seconds: float, seed: int) -> np.ndarray:
     return (0.5 * sig / np.max(np.abs(sig))).astype(np.float32)
 
 
-def conversation_audio() -> np.ndarray:
+def conversation_audio(turns=TURNS) -> np.ndarray:
     parts = []
-    for i, (speaker, seconds) in enumerate(TURNS):
+    for i, (speaker, seconds) in enumerate(turns):
         parts.append(_voice(speaker, seconds, seed=1000 + i))
         parts.append(np.zeros(int(PAUSE_S * SR), dtype=np.float32))
     parts.append(np.zeros(int(TRAILING_SILENCE_S * SR), dtype=np.float32))
     return np.concatenate(parts)
 
 
-def conversation_vad_pattern() -> list[bool]:
+def conversation_vad_pattern(turns=TURNS) -> list[bool]:
     pattern = []
-    for _speaker, seconds in TURNS:
+    for _speaker, seconds in turns:
         pattern += [True] * int(round(seconds * SR / FRAME))
         pattern += [False] * int(round(PAUSE_S * SR / FRAME))
     pattern += [False] * int(round(TRAILING_SILENCE_S * SR / FRAME))
@@ -144,3 +144,22 @@ def test_e2e_batch_two_speakers():
     assert [s["speaker"] for s in segs] == ["Speaker 1", "Speaker 2", "Speaker 1", "Speaker 2"]
     assert all(s["text"].startswith("heard") for s in segs)
     assert all(s["end"] > s["start"] >= 0.0 for s in segs)
+
+
+def test_e2e_first_speaker_labeled_from_the_first_partial():
+    """The first speaker must be labeled as soon as they start speaking:
+    partials before the first final already carry 'Speaker 1'."""
+    turns = [("A", 3.0), ("B", 2.0)]  # 3 s first turn -> a partial fires before any final
+    client = make_client(
+        vad_factory=lambda: PatternVAD(conversation_vad_pattern(turns)),
+        speaker_factory=lambda: FrequencyEmbedder(),
+    )
+    with client.websocket_connect("/v1/stt/stream?diarize=true") as ws:
+        events = _collect_stream_events(ws, conversation_audio(turns))
+    first_final_idx = next(i for i, e in enumerate(events) if e["type"] == "final")
+    pre_final_partials = [e for e in events[:first_final_idx] if e["type"] == "partial"]
+    assert pre_final_partials, "expected at least one partial before the first final"
+    assert all(e.get("speaker") == "Speaker 1" for e in pre_final_partials)
+    first_final = events[first_final_idx]
+    assert first_final["speaker"] == "Speaker 1"
+    assert first_final.get("speaker_new") is True
