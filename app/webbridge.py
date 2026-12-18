@@ -16,17 +16,29 @@ The router serves no pages and holds no settings; the app provides:
 - optionally ``auth``: a FastAPI dependency protecting the HTTP endpoints of
   the bridge (the consuming app's own session auth),
 - optionally ``ws_guard``: ``async (ws) -> bool`` authorizing the WebSocket
-  before accept (default: allow; the example runs loopback-only).
+  before accept (default: allow; the example runs loopback-only),
+- optionally ``get_client_key``: ``(request_or_ws) -> str`` identifying the
+  browser client for per-client state (default: one shared client).
+
+Server-side policy implemented here (not in the JS client):
+
+- **language chaining**: the STT stream runs with ``language=auto`` unless the
+  client pins ``en``/``de``; every detected ``language`` in a relayed STT event
+  is remembered per client and applied to ``POST /tts`` when the request does
+  not name a language explicitly (the en/de voice loop),
+- **session policy**: at most one active STT stream per client, a max session
+  duration, and a max buffered-recording size,
+- **upload cap** on ``POST /stt`` (mirrors Speak's ``MAX_UPLOAD_BYTES``).
 
 Endpoints under ``prefix`` (default ``/api``):
 
     GET  /status            {"available", "stt", "tts"} from Speak /health + /ready
     POST /stt               multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
-    WS   /voice/stt/stream   owns the upstream session: PCM16 chunks (16 kHz mono) in,
+    WS   /voice/stt/stream  owns the upstream session: PCM16 chunks (16 kHz mono) in,
                             partial/final/done JSON events out (Speak /v1/stt/stream).
                             If the upstream stream fails, falls back server-side to
                             POST /v1/stt with a WAV built via app.audio.wav_bytes.
-    POST /tts               JSON {"text"} -> WAV audio                     (Speak /v1/tts)
+    POST /tts               JSON {"text", "language"?} -> WAV audio       (Speak /v1/tts)
     POST /voice/test        JSON {"host", "port"} -> {"available", "stt", "tts"},
                             probed with the server-side configured API key
 """
@@ -39,28 +51,19 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 import websockets
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .audio import wav_bytes
 
 STT_SAMPLE_RATE = 16000
+DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+DEFAULT_MAX_SESSION_SECONDS = 300
 
 GetTarget = Callable[[], "tuple[str, str | None]"]
 WsGuard = Callable[[WebSocket], Awaitable[bool]]
-
-
-class VoiceTestRequest(BaseModel):
-    """POST /voice/test: probe host/port from the settings form; the API key
-    always comes from the server-side configured target, never from the client."""
-
-    host: str = Field(min_length=1, max_length=255)
-    port: str = Field(default="", max_length=10)
-
-
-class TTSRequest(BaseModel):
-    text: str
+ClientKey = Callable[..., str]
 
 
 def _ws_url(base: str, path: str, language: str | None = None) -> str:
@@ -120,16 +123,37 @@ async def _stt_fallback(ws: WebSocket, base: str, headers: dict[str, str], recei
     await ws.send_json({"type": "done"})
 
 
+class VoiceTestRequest(BaseModel):
+    """POST /voice/test: probe host/port from the settings form; the API key
+    always comes from the server-side configured target, never from the client."""
+
+    host: str = Field(min_length=1, max_length=255)
+    port: str = Field(default="", max_length=10)
+
+
+class TTSRequest(BaseModel):
+    text: str
+    language: str | None = None  # explicit en/de wins; otherwise the detected language is used
+
+
 def create_bridge_router(
     get_target: GetTarget,
     *,
     prefix: str = "/api",
     auth=None,
     ws_guard: WsGuard | None = None,
+    get_client_key: ClientKey | None = None,
+    max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    max_session_seconds: int = DEFAULT_MAX_SESSION_SECONDS,
 ) -> APIRouter:
     """Build the bridge router. See the module docstring for the contract."""
     router = APIRouter(prefix=prefix, tags=["webbridge"])
     http_deps = [Depends(auth)] if auth is not None else []
+    max_stt_buffer_bytes = STT_SAMPLE_RATE * 2 * max(1, max_session_seconds)
+
+    client_key = get_client_key or (lambda *a, **k: "default")
+    last_language: dict[str, str] = {}  # per client: last language detected by STT
+    active_sessions: set[str] = set()  # client keys with an open STT stream
 
     def _target() -> tuple[str, dict[str, str]]:
         base, key = get_target()
@@ -149,7 +173,9 @@ def create_bridge_router(
 
     @router.post("/stt", dependencies=http_deps)
     async def stt(file: UploadFile = File(...), language: str | None = None):
-        data = await file.read()
+        data = await file.read(max_upload_bytes + 1)
+        if len(data) > max_upload_bytes:
+            raise HTTPException(status_code=413, detail="upload too large")
         params = {"language": language} if language in ("en", "de", "auto") else None
         base, headers = _target()
         async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
@@ -168,11 +194,17 @@ def create_bridge_router(
         return res.json()  # {"text": ..., "language": ...}
 
     @router.post("/tts", dependencies=http_deps)
-    async def tts(req: TTSRequest) -> Response:
+    async def tts(req: TTSRequest, request: Request) -> Response:
         base, headers = _target()
+        body: dict = {"text": req.text}
+        # explicit language wins; otherwise chain the language detected by this
+        # client's last STT session (the en/de voice loop)
+        lang = req.language if req.language in ("en", "de") else last_language.get(client_key(request))
+        if lang:
+            body["language"] = lang
         async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
             try:
-                res = await client.post(f"{base}/v1/tts", json={"text": req.text})
+                res = await client.post(f"{base}/v1/tts", json=body)
             except httpx.HTTPError as e:
                 raise HTTPException(status_code=502, detail=f"Speak server unreachable: {e}") from e
         if res.status_code != 200:
@@ -185,18 +217,26 @@ def create_bridge_router(
             await ws.close(code=4401)
             return
         await ws.accept()
+        key = client_key(ws)
+        if key in active_sessions:
+            await ws.send_json({"type": "error", "message": "an STT session is already active for this client"})
+            await ws.close(code=4409)
+            return
+        active_sessions.add(key)
         base, headers = _target()
-        lang = language if language in ("en", "de", "auto") else None
+        # no pinned language from the client -> let the server detect (auto)
+        lang = language if language in ("en", "de", "auto") else "auto"
         uri = _ws_url(base, "/v1/stt/stream", lang)
         received = bytearray()
         client_done = asyncio.Event()
         client_gone = False
+        overflow = False
         saw_done = False
 
         async def pump_frames(upstream) -> None:
-            """Client -> upstream, buffering every PCM16 frame; never dies on a
-            dead upstream, so the fallback can transcribe `received` afterwards."""
-            nonlocal client_gone
+            """Client -> upstream, buffering every PCM16 frame (capped); never dies
+            on a dead upstream, so the fallback can transcribe `received` later."""
+            nonlocal client_gone, overflow
             while True:
                 msg = await ws.receive()
                 if msg["type"] == "websocket.disconnect":
@@ -205,6 +245,12 @@ def create_bridge_router(
                     return
                 data = msg.get("bytes")
                 if data is not None:
+                    if len(received) + len(data) > max_stt_buffer_bytes:
+                        overflow = True
+                        client_done.set()
+                        with contextlib.suppress(Exception):
+                            await upstream.close()
+                        return
                     received.extend(data)
                     try:
                         await upstream.send(data)
@@ -226,29 +272,41 @@ def create_bridge_router(
 
         pump = None
         try:
-            async with websockets.connect(uri, open_timeout=10, close_timeout=1, additional_headers=headers) as upstream:
-                pump = asyncio.create_task(pump_frames(upstream))
-                try:
-                    async for message in upstream:
-                        if isinstance(message, bytes):
-                            await ws.send_bytes(message)
-                        else:
-                            try:
-                                if json.loads(message).get("type") == "done":
-                                    saw_done = True
-                            except json.JSONDecodeError:
-                                pass
-                            await ws.send_text(message)
-                finally:
-                    # upstream ended: wait until the client finished sending, then stop pumping
+            async def relay() -> None:
+                nonlocal saw_done
+                async with websockets.connect(uri, open_timeout=10, close_timeout=1, additional_headers=headers) as upstream:
+                    nonlocal pump
+                    pump = asyncio.create_task(pump_frames(upstream))
                     try:
-                        await asyncio.wait_for(client_done.wait(), timeout=30)
-                    except asyncio.TimeoutError:
-                        pass
-                    pump.cancel()
-                    await asyncio.gather(pump, return_exceptions=True)
+                        async for message in upstream:
+                            if isinstance(message, bytes):
+                                await ws.send_bytes(message)
+                            else:
+                                try:
+                                    ev = json.loads(message)
+                                    if ev.get("type") in ("partial", "final") and ev.get("language"):
+                                        last_language[key] = ev["language"]
+                                    if ev.get("type") == "done":
+                                        saw_done = True
+                                except json.JSONDecodeError:
+                                    pass
+                                await ws.send_text(message)
+                    finally:
+                        try:
+                            await asyncio.wait_for(client_done.wait(), timeout=30)
+                        except asyncio.TimeoutError:
+                            pass
+                        pump.cancel()
+                        await asyncio.gather(pump, return_exceptions=True)
+
+            await asyncio.wait_for(relay(), timeout=max_session_seconds)
+        except asyncio.TimeoutError:
+            with contextlib.suppress(Exception):
+                await ws.send_json({"type": "error", "message": "session too long"})
         except (OSError, websockets.WebSocketException):
             pass
+        finally:
+            active_sessions.discard(key)
         if pump is None:
             # upstream never connected: read client frames until end/disconnect
             while not client_done.is_set():
@@ -258,6 +316,9 @@ def create_bridge_router(
                     break
                 data = msg.get("bytes")
                 if data is not None:
+                    if len(received) + len(data) > max_stt_buffer_bytes:
+                        overflow = True
+                        break
                     received.extend(data)
                     continue
                 text = msg.get("text")
@@ -267,7 +328,10 @@ def create_bridge_router(
                             break
                     except json.JSONDecodeError:
                         pass
-        if not saw_done and not client_gone:
+        if overflow:
+            with contextlib.suppress(Exception):
+                await ws.send_json({"type": "error", "message": "recording too large"})
+        elif not saw_done and not client_gone:
             with contextlib.suppress(Exception):
                 await _stt_fallback(ws, base, headers, received)
         with contextlib.suppress(Exception):
