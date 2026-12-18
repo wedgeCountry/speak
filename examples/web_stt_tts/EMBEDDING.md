@@ -107,4 +107,4 @@ python -m pytest tests/test_webbridge.py   # bridge router against a stub Speak 
 node --test tests/js/*.test.mjs           # shipped JS modules (zero npm deps)
 ```
 
-See [web_stt_tts/](web_stt_tts/) for a complete runnable example.
+See [README.md](README.md) in this directory for the complete runnable example.

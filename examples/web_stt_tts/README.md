@@ -3,7 +3,7 @@
 A minimal page with a **text area**, a **microphone button** (STT), a **speaker
 button** (TTS) and a **burger menu** with the Speak server settings (host/port +
 connection test). It is built entirely from the pieces shipped in the wheel —
-see [../README.md](../README.md) for the architecture and how to embed them in
+see [EMBEDDING.md](EMBEDDING.md) for the architecture and how to embed them in
 your own web app.
 
 ## Run
