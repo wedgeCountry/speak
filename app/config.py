@@ -68,6 +68,9 @@ class Settings:
     speech_pad_ms: int = 300
     vad_filter_min_silence_ms: int = 800
     partial_every_ms: int = 2000
+    speaker_embedding_model: str | None = None  # ONNX path; None = diarization unavailable
+    speaker_threshold: float = 0.55
+    speaker_min_segment_ms: int = 1500
     llm_base_url: str = "http://127.0.0.1:11434/v1"
     llm_model: str = "llama3.2"
     llm_api_key: str | None = None
@@ -105,6 +108,9 @@ class Settings:
             speech_pad_ms=_env_int("SPEECH_PAD_MS", "300"),
             vad_filter_min_silence_ms=_env_int("VAD_FILTER_MIN_SILENCE_MS", "800"),
             partial_every_ms=_env_int("PARTIAL_EVERY_MS", "2000"),
+            speaker_embedding_model=_env_opt("SPEAKER_EMBEDDING_MODEL"),
+            speaker_threshold=_env_float("SPEAKER_THRESHOLD", "0.55"),
+            speaker_min_segment_ms=_env_int("SPEAKER_MIN_SEGMENT_MS", "1500"),
             llm_base_url=_env_str("LLM_BASE_URL", "http://127.0.0.1:11434/v1"),
             llm_model=_env_str("LLM_MODEL", "llama3.2"),
             llm_api_key=_env_opt("LLM_API_KEY"),

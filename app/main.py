@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .audio import decode_wav, float32_to_pcm16, resample_linear, wav_bytes
 from .chat import ChatSession
 from .config import Settings, get_settings
+from .diarize import OnnxSpeakerEmbedder, SpeakerRegistry
 from .lid import SileroLangDetector
 from .llm import create_llm_client
 from .metrics import Metrics, new_session_id
@@ -35,6 +36,17 @@ def _resolve_stt_language(param: AutoLanguage | None, default: str | None) -> st
     return None
 
 
+def _load_speaker(app: FastAPI):
+    """Load the speaker embedding model once; diarization stays unavailable on failure."""
+    if app.state.speaker is None and not app.state.speaker_failed:
+        try:
+            app.state.speaker = app.state.speaker_factory()
+        except Exception:
+            app.state.speaker_failed = True
+            logger.warning("Speaker embedding model failed to load; diarization unavailable", exc_info=True)
+    return app.state.speaker
+
+
 class TTSRequest(BaseModel):
     text: str
     voice: str | None = None
@@ -48,6 +60,7 @@ def create_app(
     vad_factory=None,
     lid_factory=None,
     llm_client=None,
+    speaker_factory=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if not settings.api_key and settings.host not in LOOPBACK_HOSTS:
@@ -68,6 +81,8 @@ def create_app(
             app.state.tts = create_tts_engine(settings)
         if app.state.llm is None:
             app.state.llm = create_llm_client(settings)
+        if app.state.speaker is None:
+            app.state.speaker = _load_speaker(app)
         yield
 
     app = FastAPI(title="voice-companion", lifespan=lifespan)
@@ -76,6 +91,13 @@ def create_app(
     app.state.stt = stt_engine
     app.state.tts = tts_engine
     app.state.llm = llm_client
+    app.state.speaker = None
+    app.state.speaker_failed = False
+    app.state.speaker_factory = speaker_factory or (
+        lambda: OnnxSpeakerEmbedder(settings.speaker_embedding_model, settings.sample_rate)
+        if settings.speaker_embedding_model
+        else None
+    )
     app.state.vad_factory = vad_factory or (
         lambda: SileroVAD(threshold=settings.vad_threshold, sample_rate=settings.sample_rate)
     )
@@ -109,7 +131,7 @@ def create_app(
         return app.state.metrics.snapshot()
 
     @app.post("/v1/stt", dependencies=[auth])
-    async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None):
+    async def stt(file: UploadFile = File(...), language: AutoLanguage | None = None, diarize: bool = False):
         data = await file.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
             raise HTTPException(status_code=413, detail="upload too large")
@@ -122,12 +144,50 @@ def create_app(
         if lang is None:
             lang, probability = app.state.stt.detect_language(x)
             text = app.state.stt.transcribe(x, language=lang, vad=True)
-            return {"text": text, "language": lang, "language_probability": probability}
-        text = app.state.stt.transcribe(x, language=lang, vad=True)
-        return {"text": text, "language": lang}
+            result = {"text": text, "language": lang, "language_probability": probability}
+        else:
+            text = app.state.stt.transcribe(x, language=lang, vad=True)
+            result = {"text": text, "language": lang}
+        if diarize and _load_speaker(app) is not None:
+            result["segments"] = _diarize_audio(x, lang, app, settings)
+        return result
+
+    def _diarize_audio(x: "np.ndarray", lang: str, app: FastAPI, settings: Settings) -> list[dict]:
+        """Segment the uploaded audio by VAD pauses and label each with a speaker.
+
+        Timestamps are cumulative speech-samples based; silence between
+        segments is not counted, so they are approximate.
+        """
+        endpointing = Endpointing(
+            app.state.vad_factory(),
+            sample_rate=settings.sample_rate,
+            min_speech_ms=settings.min_speech_ms,
+            silence_ms=settings.silence_ms,
+            speech_pad_ms=settings.speech_pad_ms,
+        )
+        segments = endpointing.push(x) + endpointing.flush()
+        registry = SpeakerRegistry(
+            _load_speaker(app),
+            threshold=settings.speaker_threshold,
+            min_segment_ms=settings.speaker_min_segment_ms,
+            sample_rate=settings.sample_rate,
+        )
+        out: list[dict] = []
+        offset = 0
+        for seg in segments:
+            text = app.state.stt.transcribe(seg, language=lang, vad=True)
+            speaker, _ = registry.assign(seg)
+            out.append({
+                "start": round(offset / settings.sample_rate, 3),
+                "end": round((offset + seg.size) / settings.sample_rate, 3),
+                "text": text,
+                "speaker": speaker,
+            })
+            offset += seg.size
+        return out
 
     @app.websocket("/v1/stt/stream")
-    async def stt_stream(ws: WebSocket, language: AutoLanguage | None = None):
+    async def stt_stream(ws: WebSocket, language: AutoLanguage | None = None, diarize: bool = False):
         if not await ws_auth_or_close(ws, settings.api_key):
             app.state.metrics.incr("ws_unauthorized")
             return
@@ -147,6 +207,15 @@ def create_app(
             silence_ms=settings.silence_ms,
             speech_pad_ms=settings.speech_pad_ms,
         )
+        speaker = _load_speaker(app)
+        registry = None
+        if diarize and speaker is not None:
+            registry = SpeakerRegistry(
+                speaker,
+                threshold=settings.speaker_threshold,
+                min_segment_ms=settings.speaker_min_segment_ms,
+                sample_rate=settings.sample_rate,
+            )
         session = STTStreamSession(
             app.state.stt,
             endpointing,
@@ -154,6 +223,7 @@ def create_app(
             partial_every_ms=settings.partial_every_ms,
             detector=app.state.lid_factory(),
             min_detect_prob=settings.stt_min_detect_prob,
+            registry=registry,
         )
         try:
             while True:

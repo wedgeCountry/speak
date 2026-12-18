@@ -23,7 +23,11 @@ Contract of the HTTP + WebSocket API exposed by `app/main.py`. Versioned under
 - `GET /ready` -> `{"status": "ready"}` (readiness, auth)
 - `GET /v1/metrics` -> JSON counter snapshot (auth)
 - `POST /v1/stt` -> multipart `file` (WAV), optional `?language=en|de|auto`;
-  max `MAX_UPLOAD_BYTES` (413 beyond); `{"text", "language", ...}`
+  max `MAX_UPLOAD_BYTES` (413 beyond); `{"text", "language", ...}`.
+  With `?diarize=true` and `SPEAKER_EMBEDDING_MODEL` configured, the response
+  additionally contains `"segments": [{"start", "end", "text", "speaker"}]`
+  (start/end are approximate, speech-only). Without a model the parameter is
+  ignored and the response is unchanged.
 - `POST /v1/tts` -> JSON `{text, voice?, language?}` -> WAV bytes
 
 ## WebSocket endpoints
@@ -36,7 +40,12 @@ event before the socket closes - never a silent drop.
 - `/v1/stt/stream`: binary frames = PCM16, 16 kHz, mono, little-endian.
   Text frame `{"type": "end"}` finishes. Server -> client JSON events:
   `partial`, `final`, `done`, `error`, each with `text`/`language` as
-  applicable.
+  applicable. With `?diarize=true` and `SPEAKER_EMBEDDING_MODEL` configured,
+  `final` events additionally carry `"speaker": "Speaker N"` (plus
+  `"speaker_new": true` on first appearance), `partial` events carry the
+  current `"speaker"`, and a `{"type": "speakers", "speakers": [...]}` summary
+  is sent before `done`. Without a model the parameter is ignored and the
+  events are unchanged.
 - `/v1/tts/stream`: text frames `{"type": "text", "text", "voice"?}` and
   `{"type": "end"}`; server sends a `start` event then binary PCM16 chunks,
   then `done`/`error`.
