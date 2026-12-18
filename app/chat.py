@@ -80,7 +80,7 @@ class ChatSession:
     async def append_audio(self, pcm24: bytes) -> list[dict]:
         events: list[dict] = []
         x = resample_linear(pcm16_to_float32(pcm24), CHAT_SAMPLE_RATE, STT_SAMPLE_RATE)
-        for ev in self._stt_session.feed(float32_to_pcm16(x)):
+        for ev in await asyncio.to_thread(self._stt_session.feed, float32_to_pcm16(x)):
             if ev.get("type") != "final" or not ev.get("text"):
                 continue
             text = ev["text"]
