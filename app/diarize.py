@@ -7,9 +7,12 @@ registry by cosine similarity; no match above the threshold yields a new
 previous speaker instead of risking a false new-speaker decision.
 """
 
+import logging
 from typing import Protocol
 
 import numpy as np
+
+logger = logging.getLogger("speak")
 
 
 class SpeakerEmbedder(Protocol):
@@ -52,6 +55,10 @@ class OnnxSpeakerEmbedder:
             )
         self._max_samples = int(sample_rate * max_seconds)
         self._input = inp.name
+        logger.info(
+            "speaker embedding model loaded: %s (input %s%s)",
+            model_path, inp.name, f" shape {shape}" if shape else " dynamic",
+        )
         # validate the model end-to-end at load, not on the first segment
         self.embed(np.zeros(min(self._fixed or sample_rate, sample_rate), dtype=np.float32))
 
@@ -85,6 +92,7 @@ class SpeakerRegistry:
     ):
         self.embedder = embedder
         self.threshold = threshold
+        self._sr = sample_rate
         self.min_samples = int(round(sample_rate * min_segment_ms / 1000))
         self._centroids: list[np.ndarray] = []
         self._last: str | None = None
@@ -122,12 +130,25 @@ class SpeakerRegistry:
             score = float(np.dot(emb, centroid))
             if score > best_score:
                 best_idx, best_score = i, score
+        seg_s = audio.size / self._sr
         if best_idx >= 0 and best_score >= self.threshold:
             self._centroids[best_idx] = _l2n(self._centroids[best_idx] + emb)
             self._last = f"Speaker {best_idx + 1}"
+            logger.debug(
+                "diarize: seg %.2fs -> %s (match score %.3f >= threshold %.2f)",
+                seg_s, self._last, best_score, self.threshold,
+            )
             return self._last, False
         if audio.size >= self.min_samples or not self._centroids:
             self._centroids.append(emb)
             self._last = f"Speaker {len(self._centroids)}"
+            logger.debug(
+                "diarize: seg %.2fs -> NEW %s (best score %.3f < threshold %.2f, %d known speakers)",
+                seg_s, self._last, best_score, self.threshold, len(self._centroids) - 1,
+            )
             return self._last, True
+        logger.debug(
+            "diarize: seg %.2fs too short to enroll -> inherit %s (best score %.3f < threshold %.2f)",
+            seg_s, self._last, best_score, self.threshold,
+        )
         return self._last, False

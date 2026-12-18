@@ -44,6 +44,9 @@ def _load_speaker(app: FastAPI):
         except Exception:
             app.state.speaker_failed = True
             logger.warning("Speaker embedding model failed to load; diarization unavailable", exc_info=True)
+        if app.state.speaker is None and not getattr(app.state, "speaker_none_logged", False):
+            app.state.speaker_none_logged = True
+            logger.info("No SPEAKER_EMBEDDING_MODEL configured; diarization unavailable (?diarize=true will be ignored)")
     return app.state.speaker
 
 
@@ -154,6 +157,7 @@ def create_app(
         speaker = _load_speaker(app)
         if diarize and speaker is not None:
             result["segments"] = _diarize_audio(x, lang, app, settings)
+            logger.debug("stt batch diarize: %d labeled segments", len(result["segments"]))
         elif diarize:
             logger.info("diarize=true requested but no speaker embedding model is available (SPEAKER_EMBEDDING_MODEL)")
         return result
@@ -227,6 +231,10 @@ def create_app(
                 threshold=settings.speaker_threshold,
                 min_segment_ms=settings.speaker_min_segment_ms,
                 sample_rate=settings.sample_rate,
+            )
+            logger.info(
+                "stt.stream diarization on session=%s threshold=%.2f min_segment_ms=%d",
+                sid, settings.speaker_threshold, settings.speaker_min_segment_ms,
             )
         session = STTStreamSession(
             app.state.stt,

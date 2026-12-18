@@ -114,6 +114,10 @@ class STTStreamSession:
                 # an unlabeled final, not a dead session.
                 try:
                     label, is_new = self.registry.assign(seg)
+                    logger.debug(
+                        "stt final: speaker=%s new=%s seg=%.2fs text=%r",
+                        label, is_new, seg.size / self.endpointing.sr, text,
+                    )
                 except Exception:
                     logger.warning("speaker assignment failed; emitting unlabeled final", exc_info=True)
             if text:

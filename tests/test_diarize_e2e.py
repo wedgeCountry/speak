@@ -163,3 +163,18 @@ def test_e2e_first_speaker_labeled_from_the_first_partial():
     first_final = events[first_final_idx]
     assert first_final["speaker"] == "Speaker 1"
     assert first_final.get("speaker_new") is True
+
+
+def test_e2e_diarization_debug_logging(caplog):
+    import logging
+    client = make_client(
+        vad_factory=lambda: PatternVAD(conversation_vad_pattern()),
+        speaker_factory=lambda: FrequencyEmbedder(),
+    )
+    with caplog.at_level(logging.DEBUG, logger="speak"):
+        with client.websocket_connect("/v1/stt/stream?diarize=true") as ws:
+            _collect_stream_events(ws, conversation_audio())
+    text = caplog.text
+    assert "diarization on" in text  # endpoint-level
+    assert "diarize: seg" in text and "Speaker 1" in text  # per-segment decision
+    assert "stt final: speaker=" in text  # per-final assignment
