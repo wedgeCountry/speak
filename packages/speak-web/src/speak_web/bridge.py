@@ -40,6 +40,9 @@ Endpoints under ``prefix`` (default ``/api``):
     POST /stt               multipart WAV "file" -> {"text", "language"}   (Speak /v1/stt)
     WS   /stt/stream  owns the upstream session: PCM16 chunks (16 kHz mono) in,
                             partial/final/done JSON events out (Speak /v1/stt/stream).
+                            ?diarize=true is forwarded to Speak (speaker-labelled
+                            final events); the fallback formats the returned
+                            segments the same way.
                             If the upstream stream fails, falls back server-side to
                             POST /v1/stt with a WAV built via app.audio.wav_bytes.
     POST /tts               JSON {"text", "language"?, "voice"?} -> WAV audio (cached)
@@ -76,10 +79,15 @@ WsGuard = Callable[[WebSocket], Awaitable[bool]]
 ClientKey = Callable[..., str]
 
 
-def _ws_url(base: str, path: str, language: str | None = None) -> str:
+def _ws_url(base: str, path: str, language: str | None = None, diarize: bool = False) -> str:
     uri = base.replace("https://", "wss://").replace("http://", "ws://") + path
+    params = []
     if language:
-        uri += "?language=" + language
+        params.append("language=" + language)
+    if diarize:
+        params.append("diarize=true")
+    if params:
+        uri += "?" + "&".join(params)
     return uri
 
 
@@ -111,21 +119,46 @@ async def _probe(base: str, headers: dict[str, str]) -> dict:
     return {"available": True, "stt": True, "tts": True, "chat": True}
 
 
-async def _stt_fallback(ws: WebSocket, base: str, headers: dict[str, str], received: bytearray) -> None:
+def _diarized_text(data: dict) -> str:
+    """Flatten a diarized /v1/stt response into ``Speaker N: ...`` lines (one
+    line per speaker turn); falls back to the plain text without segments."""
+    segments = data.get("segments") or []
+    if not segments:
+        return data.get("text", "")
+    lines: list[str] = []
+    last_speaker = ""
+    for seg in segments:
+        speaker = seg.get("speaker") or ""
+        text = (seg.get("text") or "").strip()
+        if not text:
+            continue
+        if speaker and speaker != last_speaker:
+            lines.append(f"{speaker}: {text}")
+            last_speaker = speaker
+        elif lines:
+            lines[-1] += " " + text
+        else:
+            lines.append(text)
+    return "\n".join(lines)
+
+
+async def _stt_fallback(ws: WebSocket, base: str, headers: dict[str, str], received: bytearray, diarize: bool = False) -> None:
     """Upstream STT stream unavailable: transcribe the buffered PCM16 recording
     via POST /v1/stt (WAV built with app.audio) and emit final/done to the client."""
     if not received:
         await ws.send_json({"type": "done"})
         return
     wav = wav_bytes(bytes(received), STT_SAMPLE_RATE)
+    params = {"diarize": "true"} if diarize else None
     async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
         try:
-            res = await client.post(f"{base}/v1/stt", files={"file": ("recording.wav", wav, "audio/wav")})
+            res = await client.post(f"{base}/v1/stt", params=params, files={"file": ("recording.wav", wav, "audio/wav")})
         except httpx.HTTPError:
             await ws.send_json({"type": "error", "message": "Speak server unreachable"})
             return
     if res.status_code == 200:
-        text = res.json().get("text", "")
+        data = res.json()
+        text = _diarized_text(data) if diarize else data.get("text", "")
         if text:
             await ws.send_json({"type": "final", "text": text})
     else:
@@ -318,7 +351,7 @@ def create_bridge_router(
             await ws.close()
 
     @router.websocket("/stt/stream")
-    async def stt_stream(ws: WebSocket, language: str | None = None) -> None:
+    async def stt_stream(ws: WebSocket, language: str | None = None, diarize: bool = False) -> None:
         if ws_guard is not None and not await ws_guard(ws):
             await ws.close(code=4401)
             return
@@ -332,7 +365,7 @@ def create_bridge_router(
         active_sessions.add(key)
         # no pinned language from the client -> let the server detect (auto)
         lang = language if language in ("en", "de", "auto") else "auto"
-        uri = _ws_url(base, "/v1/stt/stream", lang)
+        uri = _ws_url(base, "/v1/stt/stream", lang, diarize)
         received = bytearray()
         client_done = asyncio.Event()
         client_gone = False
@@ -439,7 +472,7 @@ def create_bridge_router(
                 await ws.send_json({"type": "error", "message": "recording too large"})
         elif not saw_done and not client_gone:
             with contextlib.suppress(Exception):
-                await _stt_fallback(ws, base, headers, received)
+                await _stt_fallback(ws, base, headers, received, diarize)
         with contextlib.suppress(Exception):
             await ws.close()
 

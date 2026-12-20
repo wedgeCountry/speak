@@ -168,3 +168,33 @@ test("openSttStream builds the ws URL and dispatches partial/final/done events",
     globalThis.location = oldLocation;
   }
 });
+
+test("openSttStream forwards the diarize flag in the ws URL", async () => {
+  class FakeWS {
+    static OPEN = 1;
+    constructor(url) {
+      this.url = url;
+      this.readyState = FakeWS.OPEN;
+      this.sent = [];
+      FakeWS.last = this;
+    }
+    send(d) { this.sent.push(d); }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  const oldWS = globalThis.WebSocket;
+  const oldLocation = globalThis.location;
+  globalThis.WebSocket = FakeWS;
+  globalThis.location = { protocol: "http:", host: "app.test" };
+  try {
+    const bridge = createSpeakBridge({ prefix: "/api" });
+    bridge.openSttStream({ language: "de", diarize: true, onEvent: () => {}, onError: () => {} });
+    assert.equal(FakeWS.last.url, "ws://app.test/api/stt/stream?language=de&diarize=true");
+    bridge.openSttStream({ diarize: true, onEvent: () => {}, onError: () => {} });
+    assert.equal(FakeWS.last.url, "ws://app.test/api/stt/stream?diarize=true");
+    bridge.openSttStream({ onEvent: () => {}, onError: () => {} });
+    assert.equal(FakeWS.last.url, "ws://app.test/api/stt/stream");
+  } finally {
+    globalThis.WebSocket = oldWS;
+    globalThis.location = oldLocation;
+  }
+});

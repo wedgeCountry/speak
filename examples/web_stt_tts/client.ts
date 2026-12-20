@@ -8,6 +8,7 @@ import { initMenu } from "/menu.js";
 
 const $ = (id) => document.getElementById(id);
 const input = $("text"), micBtn = $("micBtn"), speakBtn = $("speakBtn");
+const diarizeChk = $("diarizeChk");
 const bridge = createSpeakBridge({ prefix: "/api" });
 
 const RECORDING_SUPPRESSED_MSG = "Playback is running – voice input is suppressed during playback.";
@@ -26,7 +27,11 @@ function showError(msg) {
 let serverStt = false;
 let serverTts = false;
 
-const recorder = createSttRecorder(input, { bridge, onError: showError });
+const recorder = createSttRecorder(input, {
+  bridge,
+  onError: showError,
+  diarize: () => diarizeChk.checked, // read when each recording starts
+});
 const speaker = createSpeaker({
   bridge,
   onError: showError,
@@ -80,6 +85,53 @@ speakBtn.onclick = async () => {
   }
   await speaker.speak(input.value || "", speakBtn);
 };
+
+function downloadTranscript() {
+  const text = input.value;
+  if (!text.trim()) {
+    showError("There is no content to download yet.");
+    return;
+  }
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "transcript.txt";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+$("downloadBtn").onclick = downloadTranscript;
+
+// Browsers do not let a page show its own dialog when the user closes the tab,
+// so the close guard is an in-app modal triggered by the header's Close button.
+// window.close() only works for script-opened tabs; if the tab is still alive
+// shortly after, tell the user to close it manually (content is kept).
+function doClose() {
+  window.close();
+  setTimeout(() => {
+    showError("The browser does not allow this page to close its own tab. Your content is kept – please close the tab manually.");
+  }, 150);
+}
+
+$("closeBtn").onclick = () => {
+  if (input.value.trim()) $("closeOverlay").classList.add("open");
+  else doClose();
+};
+$("closeCancel").onclick = () => $("closeOverlay").classList.remove("open");
+$("closeDiscard").onclick = () => {
+  $("closeOverlay").classList.remove("open");
+  doClose();
+};
+$("closeDownload").onclick = () => {
+  downloadTranscript();
+  $("closeOverlay").classList.remove("open");
+  doClose();
+};
+$("closeOverlay").addEventListener("click", (e) => {
+  if (e.target === $("closeOverlay")) $("closeOverlay").classList.remove("open");
+});
 
 initMenu({ bridge, showError, onChanged: refresh });
 refresh();

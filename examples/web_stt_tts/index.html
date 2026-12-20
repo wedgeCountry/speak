@@ -8,19 +8,23 @@
   :root { color-scheme: light dark; }
   body {
     font: 16px/1.5 system-ui, sans-serif;
-    max-width: 34rem; margin: 0 auto; padding: 1rem;
-    display: flex; flex-direction: column; gap: 1rem; min-height: 100vh; box-sizing: border-box;
+    max-width: 72rem; margin: 0 auto; padding: 1rem;
+    display: flex; flex-direction: column; gap: 1rem;
+    min-height: 100vh; min-height: 100dvh; box-sizing: border-box;
   }
   header { display: flex; justify-content: space-between; align-items: center; }
+  .headerActions { display: flex; gap: 0.5rem; align-items: center; }
   h1 { font-size: 1.25rem; margin: 0; }
   #status { font-size: 0.85rem; opacity: 0.8; }
   #status .ok { color: #2e7d32; }
   #status .err { color: #c62828; }
   textarea {
-    width: 100%; min-height: 8rem; box-sizing: border-box;
+    flex: 1; width: 100%; min-height: 16rem; box-sizing: border-box;
     font: inherit; padding: 0.6rem; border-radius: 0.5rem;
+    resize: none;
   }
-  .row { display: flex; gap: 0.75rem; }
+  .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+  .diarize { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; cursor: pointer; }
   button {
     font: inherit; padding: 0.6rem 1.2rem; border-radius: 0.5rem;
     border: 1px solid currentColor; background: none; cursor: pointer;
@@ -75,10 +79,13 @@
 <body>
   <header>
     <h1>Speak web example</h1>
-    <div id="burgerWrap">
-      <button id="burgerBtn" class="iconBtn" title="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
-      <div id="burgerMenu">
-        <button id="voiceSettingsBtn"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>Speak</button>
+    <div class="headerActions">
+      <button id="closeBtn" class="iconBtn" title="Close"><svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+      <div id="burgerWrap">
+        <button id="burgerBtn" class="iconBtn" title="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+        <div id="burgerMenu">
+          <button id="voiceSettingsBtn"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>Speak</button>
+        </div>
       </div>
     </div>
   </header>
@@ -88,6 +95,10 @@
   <div class="row">
     <button id="micBtn" class="iconBtn" title="Record (speech-to-text)"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg></button>
     <button id="speakBtn" class="iconBtn" title="Speak (text-to-speech)"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+    <button id="downloadBtn" class="iconBtn" title="Download transcript as .txt"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="6 11 12 17 18 11"/><path d="M4 21h16"/></svg></button>
+    <label class="diarize" title="Label each speaker turn (requires a speaker-embedding model on the Speak server)">
+      <input type="checkbox" id="diarizeChk"> Speakers
+    </label>
   </div>
 
   <div id="settingsOverlay" class="overlay">
@@ -115,6 +126,18 @@
       <div class="actions">
         <button id="setCancel">Cancel</button>
         <button id="setSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="closeOverlay" class="overlay">
+    <div class="panel">
+      <h2>Close</h2>
+      <div>Do you want to download the content before closing?</div>
+      <div class="actions">
+        <button id="closeCancel">Cancel</button>
+        <button id="closeDiscard">Close without downloading</button>
+        <button id="closeDownload">Download &amp; Close</button>
       </div>
     </div>
   </div>

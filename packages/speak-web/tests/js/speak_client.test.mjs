@@ -99,3 +99,79 @@ test("recorder/speaker factories expose the expected API", () => {
   assert.equal(typeof spk.speak, "function");
   assert.equal(typeof spk.stop, "function");
 });
+
+// Fakes for the recorder's audio stack + bridge, so start() runs end to end
+// in node and the test can drive STT events through the captured handler.
+async function withFakeRecorder(diarizeOption, fn) {
+  const fakeInput = {
+    value: "",
+    selectionStart: 0,
+    selectionEnd: 0,
+    setSelectionRange(s, e) { this.selectionStart = s; this.selectionEnd = e; },
+    dispatchEvent() {},
+  };
+  let eventHandler = null;
+  const fakeBridge = {
+    diarize: undefined,
+    openSttStream({ onEvent, diarize }) {
+      eventHandler = onEvent;
+      this.diarize = diarize;
+      return { open: true, send() {}, end() {}, waitDone: async () => true, close() {} };
+    },
+  };
+  const fakeStream = { getTracks: () => [{ stop() {} }] };
+  class FakeCtx {
+    constructor() { this.sampleRate = 16000; this.destination = {}; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} }; }
+    close() { return Promise.resolve(); }
+  }
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "navigator", {
+    value: { mediaDevices: { getUserMedia: async () => fakeStream } },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "window", { value: { AudioContext: FakeCtx }, configurable: true });
+  try {
+    const rec = createSttRecorder(fakeInput, { bridge: fakeBridge, diarize: diarizeOption });
+    await rec.start();
+    assert.equal(rec.isRecording(), true);
+    await fn({ input: fakeInput, bridge: fakeBridge, emit: (ev) => eventHandler(ev), rec });
+    await rec.stop();
+  } finally {
+    if (oldNavigator) Object.defineProperty(globalThis, "navigator", oldNavigator);
+    else delete globalThis.navigator;
+    if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+    else delete globalThis.window;
+  }
+}
+
+test("recorder renders 'Speaker N:' labels with a new line per speaker turn when diarize is on", async () => {
+  await withFakeRecorder(() => true, async ({ input, bridge, emit }) => {
+    assert.equal(bridge.diarize, true); // getter evaluated at recording start
+    emit({ type: "final", text: "Hello there.", speaker: "Speaker 1", speaker_new: true });
+    assert.equal(input.value, "Speaker 1: Hello there.");
+    emit({ type: "partial", text: "How are", speaker: "Speaker 2" });
+    assert.equal(input.value, "Speaker 1: Hello there.\nSpeaker 2: How are");
+    emit({ type: "final", text: "How are you?", speaker: "Speaker 2", speaker_new: true });
+    assert.equal(input.value, "Speaker 1: Hello there.\nSpeaker 2: How are you?");
+    emit({ type: "partial", text: "Fine", speaker: "Speaker 2" });
+    assert.equal(input.value, "Speaker 1: Hello there.\nSpeaker 2: How are you? Fine");
+    emit({ type: "final", text: "Fine thanks.", speaker: "Speaker 2" });
+    assert.equal(input.value, "Speaker 1: Hello there.\nSpeaker 2: How are you? Fine thanks.");
+  });
+});
+
+test("recorder ignores speaker labels when diarize is off", async () => {
+  await withFakeRecorder(undefined, async ({ input, bridge, emit }) => {
+    assert.equal(bridge.diarize, false);
+    emit({ type: "final", text: "Hello", speaker: "Speaker 1" });
+    assert.equal(input.value, "Hello");
+    emit({ type: "partial", text: "wor", speaker: "Speaker 1" });
+    assert.equal(input.value, "Hello wor");
+    emit({ type: "final", text: "world", speaker: "Speaker 1" });
+    assert.equal(input.value, "Hello world");
+  });
+});

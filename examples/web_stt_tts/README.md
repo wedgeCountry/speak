@@ -1,10 +1,19 @@
 # Example: web UI for a running Speak server
 
-A minimal page with a **text area**, a **microphone button** (STT), a **speaker
-button** (TTS) and a **burger menu** with the Speak server settings (host/port +
-connection test). It is built entirely from the pieces shipped in the wheel —
-see [EMBEDDING.md](EMBEDDING.md) for the architecture and how to embed them in
-your own web app.
+A minimal page with a **canvas-like text area** (fills most of the screen), a
+**microphone button** (STT), a **speaker button** (TTS), a **download button**
+(saves the transcript as `transcript.txt`), a **Speakers checkbox** (speaker
+diarization: labels each turn as `Speaker N: …` when the Speak server has a
+speaker-embedding model configured), a **Close button** that asks whether to
+download the content before closing, and a **burger menu** with the Speak
+server settings (host/port + connection test). It is built entirely from the
+pieces shipped in the wheel — see [EMBEDDING.md](EMBEDDING.md) for the
+architecture and how to embed them in your own web app.
+
+Note: browsers do not allow a page to show its own dialog when the user closes
+the **browser tab**, so the download-before-closing prompt is tied to the
+in-app Close button. The Close button tries `window.close()`; if the browser
+refuses (tabs not opened by script), the content is kept and a hint is shown.
 
 ## Run
 
@@ -45,6 +54,6 @@ installed package under `/webclient/` — not duplicated here.
 ## Tests
 
 ```bash
-python -m pytest tests/test_webbridge.py   # bridge router (stub Speak server)
-node --test tests/js/*.test.mjs           # shipped JS modules, zero npm deps
+python -m pytest packages/speak-web/tests/test_bridge.py   # bridge router (stub Speak server)
+node --test packages/speak-web/tests/js/*.test.mjs         # shipped JS modules, zero npm deps
 ```
