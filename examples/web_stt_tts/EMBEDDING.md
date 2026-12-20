@@ -45,11 +45,11 @@ Endpoints provided under the prefix:
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/status` | `{available, stt, tts}` — from Speak `/health` + `/ready` |
-| `WS /api/voice/stt/stream` | streaming STT: PCM16 16 kHz mono in, `partial`/`final`/`done` out; server-side WAV fallback if the upstream fails |
+| `WS /api/stt/stream` | streaming STT: PCM16 16 kHz mono in, `partial`/`final`/`done` out; server-side WAV fallback if the upstream fails; `?diarize=true` is forwarded to Speak (speaker-labelled events, also in the fallback) |
 | `POST /api/stt` | non-streaming STT (multipart WAV), upload-capped |
 | `POST /api/tts` | `{text, language?, voice?}` → WAV; chains the detected language and picks the voice server-side; responses cached (LRU) |
-| `WS /api/voice/tts/stream` | streaming TTS: `{type:"text"}` frames in, `start` + PCM16 + `done` out; voice injected server-side |
-| `POST /api/voice/test` | `{host, port}` → probe with the server-side key (never send the key from the browser) |
+| `WS /api/tts/stream` | streaming TTS: `{type:"text"}` frames in, `start` + PCM16 + `done` out; voice injected server-side |
+| `POST /api/test` | `{host, port}` → probe with the server-side key (never send the key from the browser) |
 
 Server-side policy included: Bearer auth on every upstream call (HTTP and WS),
 `language=auto` STT with detected-language chaining into TTS, per-language voice
@@ -93,12 +93,15 @@ speakBtn.onclick = () => speaker.isSpeaking() ? speaker.stop() : speaker.speak(t
 ```
 
 - `speak_bridge.js` — protocol only: `voiceStatus()`, `transcribeAudio()`,
-  `openSttStream()`, `openTtsStream()` (streaming TTS; PCM chunks via `onPcm`),
+  `openSttStream()` (accepts `language` and `diarize` options),
+  `openTtsStream()` (streaming TTS; PCM chunks via `onPcm`),
   `synthesizeSpeech()`, `testVoiceServer()`. No DOM, no credentials.
 - `speak_client.js` — DOM-free core: `Pcm16Streamer` (mic → 16 kHz PCM16),
   `encodeWav`, `joinTranscript`/`spliceAtCursor`, and the `createSttRecorder` /
   `createSpeaker` factories above. The recorder renders live partial/final
-  transcripts at the input's cursor; the speaker plays the returned WAV and
+  transcripts at the input's cursor; pass `diarize: true` (or a getter, read
+  when each recording starts) to render speaker turns as `Speaker N: text`
+  with a new line per speaker. The speaker plays the returned WAV and
   stopping playback is a second click.
 
 Deliberately **not** shipped: any HTML, menu, or settings UI — that stays in

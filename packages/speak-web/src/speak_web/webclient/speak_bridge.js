@@ -35,10 +35,14 @@ export function createSpeakBridge({ prefix = "/api" } = {}) {
   // WS {prefix}/stt/stream: PCM16 chunks (16 kHz mono) out,
   // JSON events partial/final/done in. The server owns the upstream session
   // (including the WAV fallback), so events always arrive on this socket.
-  function openSttStream({ language, onEvent, onError } = {}) {
+  // diarize=true asks Speak for speaker labels on the events.
+  function openSttStream({ language, diarize, onEvent, onError } = {}) {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const params = language ? "?language=" + encodeURIComponent(language) : "";
-    const ws = new WebSocket(`${scheme}://${location.host}${base}/stt/stream${params}`);
+    const params = new URLSearchParams();
+    if (language) params.set("language", language);
+    if (diarize) params.set("diarize", "true");
+    const qs = params.toString();
+    const ws = new WebSocket(`${scheme}://${location.host}${base}/stt/stream${qs ? "?" + qs : ""}`);
     let settle;
     const done = new Promise((res) => (settle = res));
     ws.onmessage = (e) => {

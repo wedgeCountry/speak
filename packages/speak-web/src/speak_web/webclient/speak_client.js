@@ -98,7 +98,10 @@ export function encodeWav(samples, sampleRate) {
 // transcripts are rendered at the input's cursor via spliceAtCursor.
 // The server owns the upstream session (incl. the WAV fallback), so this
 // client only renders the events that arrive.
-export function createSttRecorder(input, { bridge = createSpeakBridge(), onError } = {}) {
+// The optional `diarize` flag (boolean or getter, read when a recording
+// starts) requests speaker labels; events that carry `speaker` then render as
+// "Speaker N: text" with a new line per speaker turn.
+export function createSttRecorder(input, { bridge = createSpeakBridge(), onError, diarize = false } = {}) {
   let active = null; // { stop({discard}) }
   let starting = false;
 
@@ -128,18 +131,42 @@ export function createSttRecorder(input, { bridge = createSpeakBridge(), onError
       let stopped = false;
       const base = input.value;
       const cursor = input.selectionStart ?? base.length;
+      const diarizeOn = typeof diarize === "function" ? !!diarize() : !!diarize;
       let finalText = "";
       let partialText = "";
+      let lastSpeaker = null;
+      let partialSpeaker = null;
       const streamer = new Pcm16Streamer(sampleRate, 16000, 100);
+      const render = () => {
+        let text = finalText;
+        if (partialText) {
+          if (diarizeOn && partialSpeaker && partialSpeaker !== lastSpeaker) {
+            const labelled = partialSpeaker + ": " + partialText;
+            text = text ? text + "\n" + labelled : labelled;
+          } else {
+            text = joinTranscript(text, partialText);
+          }
+        }
+        if (text) renderAtCursor(base, cursor, text);
+      };
       const stt = bridge.openSttStream({
+        diarize: diarizeOn,
         onEvent: (ev) => {
-          if (ev.type === "partial") partialText = ev.text || "";
-          else if (ev.type === "final") {
-            finalText = joinTranscript(finalText, ev.text);
+          if (ev.type === "partial") {
+            partialText = ev.text || "";
+            partialSpeaker = ev.speaker || null;
+          } else if (ev.type === "final") {
+            const speaker = ev.speaker || null;
+            if (diarizeOn && speaker && speaker !== lastSpeaker) {
+              finalText += (finalText ? "\n" : "") + speaker + ": " + (ev.text || "");
+              lastSpeaker = speaker;
+            } else {
+              finalText = joinTranscript(finalText, ev.text);
+            }
             partialText = "";
+            partialSpeaker = null;
           } else return;
-          const text = joinTranscript(finalText, partialText);
-          if (text) renderAtCursor(base, cursor, text);
+          render();
         },
         onError: () => {},
       });

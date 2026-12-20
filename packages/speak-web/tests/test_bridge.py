@@ -41,7 +41,18 @@ def _make_stub_speak(record: dict) -> FastAPI:
         return {"status": "ready", "stt": True, "tts": True, "chat": True}
 
     @app.post("/v1/stt")
-    async def stt(file: UploadFile = File(...)):
+    async def stt(file: UploadFile = File(...), diarize: bool = False):
+        record.setdefault("stt_params", []).append({"diarize": diarize})
+        if diarize:
+            return {
+                "text": "Hello world Hi",
+                "language": "en",
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "text": "Hello", "speaker": "Speaker 1"},
+                    {"start": 1.0, "end": 2.0, "text": "world", "speaker": "Speaker 1"},
+                    {"start": 2.0, "end": 3.0, "text": "Hi", "speaker": "Speaker 2"},
+                ],
+            }
         return {"text": "stub transcript", "language": "en"}
 
     @app.post("/v1/tts")
@@ -238,6 +249,41 @@ def test_stt_stream_defaults_to_language_auto(stub_speak):
             if ev["type"] == "done":
                 break
     assert any("language=auto" in p for p in record["ws_path"]), record["ws_path"]
+
+
+def test_stt_stream_forwards_diarize_flag(stub_speak):
+    record, port = stub_speak
+    record.setdefault("ws_path", []).clear()
+    client = _make_client(port)
+    with client.websocket_connect("/api/stt/stream?diarize=true") as ws:
+        ws.send_text(json.dumps({"type": "end"}))
+        while True:
+            ev = ws.receive_json()
+            if ev["type"] == "done":
+                break
+    assert any("diarize=true" in p and "language=auto" in p for p in record["ws_path"]), record["ws_path"]
+
+
+def test_stt_fallback_formats_diarized_segments(stub_speak):
+    record, port = stub_speak
+    record["ws_broken"] = True
+    try:
+        client = _make_client(port)
+        with client.websocket_connect("/api/stt/stream?diarize=true") as ws:
+            ws.send_bytes(b"\x00\x01" * 1600)
+            ws.send_text(json.dumps({"type": "end"}))
+            events = []
+            while True:
+                ev = ws.receive_json()
+                events.append(ev)
+                if ev["type"] in ("done", "error"):
+                    break
+        finals = [e for e in events if e["type"] == "final"]
+        assert finals and finals[-1]["text"] == "Speaker 1: Hello world\nSpeaker 2: Hi", events
+        assert events[-1]["type"] == "done"
+        assert record["stt_params"][-1]["diarize"] is True
+    finally:
+        record["ws_broken"] = False
 
 
 def test_detected_language_is_chained_to_tts(stub_speak):
