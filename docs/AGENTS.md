@@ -191,4 +191,4 @@ not needed for the unit tests.
 - [../README.md](../README.md) — minimal front matter: what this is, quick setup
 - [REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) — `WS /v1/chat` wire protocol
 - [QUICK_REFERENCE.md](QUICK_REFERENCE.md) — one-page STT/TTS cheat sheet (clients, event tables, limits)
-- [MARKDOWN_TTS_QUICK_REFERENCE.md](MARKDOWN_TTS_QUICK_REFERENCE.md), [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md) — markdown-to-TTS preprocessing, same `docs/` folder
+- [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md) — markdown-to-TTS preprocessing, same `docs/` folder
