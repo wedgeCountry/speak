@@ -47,7 +47,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 python -m pytest tests/
 ```
 
-Models are downloaded from Hugging Face on first use. See [docs/AGENTS.md](docs/AGENTS.md) for configuration, endpoint reference, Hugging Face setup and architecture notes, and [docs/REQUIREMENTS-fdc.md](docs/REQUIREMENTS-fdc.md) for the chat wire protocol.
+Models are downloaded from Hugging Face on first use. See [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) for a one-page cheat sheet with copy-pasteable clients for the STT/TTS HTTP and WebSocket endpoints, [docs/AGENTS.md](docs/AGENTS.md) for configuration, endpoint reference, Hugging Face setup and architecture notes, and [docs/REQUIREMENTS-fdc.md](docs/REQUIREMENTS-fdc.md) for the chat wire protocol.
 
 ## Configuration
 

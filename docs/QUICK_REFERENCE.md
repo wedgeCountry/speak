@@ -1,166 +1,116 @@
-# Quick Reference: Markdown to TTS
+# Quick Reference: STT / TTS over HTTP and WebSocket
 
-## What Happens Automatically
+One page to connect and parse. Full details: [AGENTS.md](AGENTS.md) (endpoint
+reference, configuration), [REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) (`WS /v1/chat`).
 
-When you send text to the TTS engine, markdown is automatically processed:
+## Start the server
 
-### ✅ Supported Transformations
+```sh
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-| Markdown | Becomes | Example |
-|----------|---------|---------|
-| `# Heading` | `Heading...` | `# Intro` → `Intro...` |
-| `- Item` | `Item...` | `- Apples` → `Apples...` |
-| `1. First` | `First...` | `1. Start` → `Start...` |
-| `[text](url)` | `text` | `[Google](https://...)` → `Google` |
-| `**bold**` | `bold` | `**important**` → `important` |
-| `*italic*` | `italic` | `*note*` → `note` |
-| `` `code` `` | `code` | `` `print()` `` → `print()` |
-| `> quote` | `quote...` | `> Hello` → `Hello...` |
-| `![alt](img)` | `alt` | `![Logo](logo.png)` → `Logo` |
-| `\| table \|` | `cell, cell...` | `\| Name \| Age \|` → `Name, Age...` |
-| `---` | `...` | `---` → `...` |
+Base URL: `http://127.0.0.1:8000`, WebSocket base: `ws://127.0.0.1:8000`.
+Liveness probe: `GET /health` (always unauthenticated).
 
-## Usage
+## Auth
 
-### No Code Changes Needed!
+If `SPEAK_API_KEY` is set, every `/v1` route — HTTP **and WebSocket** — requires
+the header `Authorization: Bearer <key>`. A WebSocket handshake without a valid
+key is closed with code `4401` (bad key) or `4403` (non-loopback peer without a
+key configured). Browsers cannot set headers on `WebSocket`; proxy through a
+server (see `examples/web_stt_tts`) or connect from a non-browser client. Without
+`SPEAK_API_KEY`, only loopback peers may connect.
 
-The preprocessing happens automatically. Just send markdown text:
+## Limits (all WebSockets)
+
+Defaults: `WS_MAX_SECONDS=300`, `WS_MAX_FRAME_BYTES=1048576` (1 MiB per frame).
+On violation the server sends `{"type": "error", "message": "session too long" |
+"frame too large" | "session too large"}` and closes. `0` disables a limit.
+
+## WS /v1/stt/stream — streaming speech-to-text
+
+Connect: `ws://HOST:PORT/v1/stt/stream?language=en|de|auto&diarize=true`
+- `language` optional (`auto` = detect on first segment via Silero, then pin);
+  any other value closes the connection during the handshake.
+- `diarize=true` optional; needs `SPEAKER_EMBEDDING_MODEL`, otherwise ignored.
+
+Send:
+- **binary frames**: PCM16, little-endian, mono, 16 kHz (≤ 1 MiB each)
+- **one text frame** to finish: `{"type":"end"}`
+
+Receive (JSON text frames):
+
+| Event | Fields |
+|---|---|
+| `partial` | `type`, `text`, `language`; + `language_probability` on the detection event; + `speaker` if diarizing |
+| `final` | `type`, `text`, `language`; + `language_probability` on the detection event; + `speaker`, `speaker_new` if diarizing |
+| `speakers` | `type`, `speakers` (list of labels; diarize only, sent before `done`) |
+| `done` | `type` only — session over |
+| `error` | `type`, `message` (limit violation) |
+
+`final` events fire after `SILENCE_MS` (default 800 ms) of sustained silence;
+`partial` events at most every `PARTIAL_EVERY_MS` (default 2000 ms).
 
 ```python
-# Before (what you send)
-text = "# Hello\n\nThis is **bold** and [linked](https://example.com)."
+import asyncio, json
+import websockets
 
-# After (what TTS receives)
-# "Hello...\n\nThis is bold and linked."
+async def transcribe():
+    async with websockets.connect("ws://127.0.0.1:8000/v1/stt/stream?language=auto") as ws:
+        async def send():
+            with open("audio.pcm", "rb") as f:
+                while chunk := f.read(8000):          # 0.25 s of 16 kHz PCM16
+                    await ws.send(chunk)
+            await ws.send(json.dumps({"type": "end"}))
+        sender = asyncio.create_task(send())
+        async for msg in ws:
+            event = json.loads(msg)
+            if event["type"] in ("partial", "final"):
+                print(event["type"], event["text"])
+            elif event["type"] == "done":
+                break
+        await sender
+
+asyncio.run(transcribe())
 ```
 
-### Manual Preprocessing (Optional)
+## WS /v1/tts/stream — streaming text-to-speech
 
-If you need to preprocess manually:
+Connect: `ws://HOST:PORT/v1/tts/stream?language=en|de` (`language` optional).
+
+Receive first: `{"type": "start", "sample_rate": N, "format": "pcm16", "channels": 1}`
+— all following binary frames are PCM16 mono at that sample rate (the `start`
+event is authoritative; it depends on engine and voice).
+
+Send (text frames):
+- `{"type": "text", "text": "Hello.", "voice": "optional-voice-id"}` — may repeat; sentences are split and synthesized as they complete
+- `{"type": "end"}` — flushes the remaining buffer, then the server replies `{"type": "done"}` and closes
+
+Receive: binary PCM16 audio chunks, then `{"type": "done"}`; `{"type": "error", "message": ...}` on limit violations or engine errors.
 
 ```python
-from app.tts import preprocess_text_for_tts
-
-clean = preprocess_text_for_tts("# Heading\n- Item")
-# Returns: "Heading...\nItem..."
+async def speak():
+    async with websockets.connect("ws://127.0.0.1:8000/v1/tts/stream?language=en") as ws:
+        print(await ws.recv())                       # {"type": "start", "sample_rate": ...}
+        await ws.send(json.dumps({"type": "text", "text": "Hello world."}))
+        await ws.send(json.dumps({"type": "end"}))
+        pcm = b""
+        async for msg in ws:
+            if isinstance(msg, bytes):
+                pcm += msg
+            elif json.loads(msg)["type"] == "done":
+                break
+        open("out.pcm", "wb").write(pcm)
 ```
 
-## Pause Behavior
+## Non-streaming shortcuts
 
-Pauses (`...`) are added for natural speech rhythm:
+- `POST /v1/stt?language=auto` — multipart WAV file → `{"text", "language", "language_probability"?}` (add `&diarize=true` for a `segments` list with `start`/`end`/`text`/`speaker`).
+- `POST /v1/tts` — JSON `{"text", "voice"?, "language"?}` → WAV audio.
 
-- **After headings**: Gives time to process section changes
-- **After list items**: Separates items clearly  
-- **After quotes**: Indicates end of quoted material
-- **At dividers**: Marks major transitions
+## Gotchas
 
-## Examples
-
-### Example 1: LLM Response
-```markdown
-## Summary
-
-The results show **significant improvement**:
-
-- Accuracy: 95%
-- Speed: 2x faster
-
-See [report](https://example.com/report) for details.
-```
-
-**Spoken as:**
-> "Summary... The results show significant improvement: Accuracy: 95%... Speed: 2x faster... See report for details."
-
-### Example 2: Documentation
-```markdown
-# Installation
-
-1. Download the package
-2. Run `pip install`
-3. Configure settings
-
-> Note: Requires Python 3.8+
-```
-
-**Spoken as:**
-> "Installation... Download the package... Run pip install... Configure settings... Note: Requires Python 3.8+..."
-
-### Example 3: Email
-```markdown
-Hi Team,
-
-Please review the **Q4 Report**:
-
-- Revenue ↑ 15%
-- Costs ↓ 5%
-
-[Full report](https://reports.co/q4)
-
-Thanks,
-John
-```
-
-**Spoken as:**
-> "Hi Team, Please review the Q4 Report: Revenue up 15%... Costs down 5%... Full report... Thanks, John"
-
-## Tips
-
-### ✅ Do
-- Use markdown naturally in LLM responses
-- Include links with descriptive text
-- Use headings for structure
-- Use lists for items
-
-### ❌ Don't
-- Worry about markdown in TTS text (it's handled automatically)
-- Try to manually strip markdown (it's done for you)
-- Worry about URLs being read aloud (they're replaced)
-
-## Troubleshooting
-
-### Issue: URL is being read character-by-character
-**Solution:** Make sure it's in markdown link format: `[text](url)` not just `url`
-
-### Issue: No pauses in speech
-**Solution:** Add markdown structure (headings, lists) to create natural breaks
-
-### Issue: Code is being read weirdly
-**Solution:** Use inline code (`` `code` ``) or code blocks (``` ``` ``)
-
-## Testing
-
-Test your markdown:
-```bash
-# Run the demo
-python scripts/demo_markdown_preprocessing.py
-
-# Run tests
-pytest tests/test_text_processor.py -v
-pytest tests/test_markdown_integration.py -v
-```
-
-## Advanced
-
-### Streaming
-Markdown must be complete within each chunk:
-```python
-# ✅ Good - complete link in one chunk
-chunks = ["Visit [Google](https://google.com)", " for search"]
-
-# ❌ Bad - link split across chunks  
-chunks = ["Visit [Google", "](https://google.com) for search"]
-```
-
-### Custom Pause Marker
-To change the pause marker (advanced):
-```python
-from app.tts.text_processor import PAUSE
-# Modify PAUSE constant in text_processor.py
-```
-
-## More Info
-
-- Full documentation: `app/tts/TEXT_PROCESSING.md`
-- Implementation details: `MARKDOWN_TTS_IMPLEMENTATION.md` (same `docs/` folder)
-- Code: `app/tts/text_processor.py`
-- Tests: `tests/test_text_processor.py`, `tests/test_markdown_integration.py`
+- Always read the `start` event on the TTS stream before interpreting binary frames — the sample rate depends on the engine/language.
+- An invalid `language` value is rejected at handshake time on WebSockets (connection closed), not with a JSON error.
+- Frames larger than `WS_MAX_FRAME_BYTES` kill the session with an `error` event — chunk mic audio (e.g. 8–16 KB per frame).
+- Markdown in TTS text is preprocessed automatically (headings/lists become pauses): see [MARKDOWN_TTS_QUICK_REFERENCE.md](MARKDOWN_TTS_QUICK_REFERENCE.md).
