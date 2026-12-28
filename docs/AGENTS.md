@@ -14,6 +14,9 @@ endpoints, see [QUICK_REFERENCE.md](QUICK_REFERENCE.md).
 | `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ..., "language": ...}` | WAV audio |
 | `WS /v1/tts/stream` | streaming | JSON `{"type":"text","text":...}` chunks + `{"type":"end"}` | `start` event, binary PCM16 chunks (24 kHz), `done` |
 | `WS /v1/chat` | streaming | JSON frames, PCM16 audio as base64 (24 kHz) | JSON frames, PCM16 audio as base64 (24 kHz) |
+| `GET /health` | liveness | none | JSON `{"status": "ok"}` — never authenticated |
+| `GET /ready` | readiness | none | JSON `{"status": "ready", "stt": bool, "tts": bool, "chat": bool}`; `503` with per-component state while models load |
+| `GET /v1/metrics` | monitoring | none | JSON metrics snapshot (auth required) |
 
 ## Languages
 

@@ -10,7 +10,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Base URL: `http://127.0.0.1:8000`, WebSocket base: `ws://127.0.0.1:8000`.
-Liveness probe: `GET /health` (always unauthenticated).
+On first start models download from Hugging Face (can take minutes): poll
+`GET /ready` until it returns `200` before sending requests. `GET /health`
+(always unauthenticated) is a dependency-free liveness probe.
 
 ## Auth
 
