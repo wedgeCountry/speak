@@ -2,6 +2,8 @@
 
 Everything about this repository beyond the minimal [README.md](../README.md):
 endpoint reference, configuration, setup, architecture, and dev/agent setup.
+For a one-page cheat sheet with copy-pasteable clients for the HTTP/WebSocket
+endpoints, see [QUICK_REFERENCE.md](QUICK_REFERENCE.md).
 
 ## Endpoints
 
@@ -12,6 +14,9 @@ endpoint reference, configuration, setup, architecture, and dev/agent setup.
 | `POST /v1/tts` | non-streaming | JSON `{"text": ..., "voice": ..., "language": ...}` | WAV audio |
 | `WS /v1/tts/stream` | streaming | JSON `{"type":"text","text":...}` chunks + `{"type":"end"}` | `start` event, binary PCM16 chunks (24 kHz), `done` |
 | `WS /v1/chat` | streaming | JSON frames, PCM16 audio as base64 (24 kHz) | JSON frames, PCM16 audio as base64 (24 kHz) |
+| `GET /health` | liveness | none | JSON `{"status": "ok"}` — never authenticated |
+| `GET /ready` | readiness | none | JSON `{"status": "ready", "stt": bool, "tts": bool, "chat": bool}`; `503` with per-component state while models load |
+| `GET /v1/metrics` | monitoring | none | JSON metrics snapshot (auth required) |
 
 ## Languages
 
@@ -185,4 +190,5 @@ not needed for the unit tests.
 
 - [../README.md](../README.md) — minimal front matter: what this is, quick setup
 - [REQUIREMENTS-fdc.md](REQUIREMENTS-fdc.md) — `WS /v1/chat` wire protocol
-- [QUICK_REFERENCE.md](QUICK_REFERENCE.md), [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md) — same `docs/` folder
+- [QUICK_REFERENCE.md](QUICK_REFERENCE.md) — one-page STT/TTS cheat sheet (clients, event tables, limits)
+- [MARKDOWN_TTS_IMPLEMENTATION.md](MARKDOWN_TTS_IMPLEMENTATION.md) — markdown-to-TTS preprocessing, same `docs/` folder
